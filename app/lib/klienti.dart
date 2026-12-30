@@ -144,7 +144,7 @@ class _KreuState extends State<Kreu> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  _tab(-1, Icons.whatsapp, 'WhatsApp', onTap: () => hapWhatsApp(context)),
+                  _tab(-1, Icons.chat_outlined, 'WhatsApp', onTap: () => hapWhatsApp(context)),
                   _tab(2, Icons.person_outline_sharp, 'Unë'),
                 ]),
               ),
@@ -583,7 +583,7 @@ class _PorosiaState extends State<Porosia> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
                       child: Row(children: [
-                        const Icon(Icons.whatsapp, size: 26, color: blue),
+                        const Icon(Icons.chat_outlined, size: 26, color: blue),
                         const SizedBox(width: 12),
                         Expanded(child: Text('Pyet në WhatsApp', style: ts(18, w: 750, ls: -.01))),
                         const Icon(Icons.north_east_sharp, size: 22),
@@ -746,7 +746,7 @@ class Une extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
       Text('Unë', style: titull(44)),
       const SizedBox(height: 16),
-      r(Icons.whatsapp, 'Shkruaj në WhatsApp', () => hapWhatsApp(context)),
+      r(Icons.chat_outlined, 'Shkruaj në WhatsApp', () => hapWhatsApp(context)),
       r(Icons.call_outlined, numri(klienti.dyqani.telefoni), () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
       r(Icons.alternate_email_sharp, '${klienti.dyqani.instagram} në Instagram', () => hapLink(context, 'https://www.instagram.com/${klienti.dyqani.instagram}/')),
       if (!klienti.depo.prove) r(Icons.lock_outline_sharp, 'Privatësia', () => hapLink(context, '$api/privatesia')),
