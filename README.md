@@ -9,7 +9,7 @@ Koncept funksional nga Besnik Begunca. Klienti e dërgon foton nga telefoni, eki
 
 ## Versioni prove dhe ai i vërteti
 
-Pa server, aplikacioni punon me kërkesa shembull që ruhen vetëm në pajisje. Për ta lidhur telefonin me kompjuterin:
+Versionet nga GitHub lidhen me serverin në Railway. Kur ndërtohet pa `API`, aplikacioni punon me kërkesa shembull që ruhen vetëm në pajisje. Për server tjetër:
 
 1. Nise `server/` (p.sh. në Railway) me volum te `/data` dhe variablat `EKIPI_FJALEKALIMI` (së paku 10 shkronja) dhe `SEKRETI` (varg i gjatë i rastit).
 2. Te GitHub: Settings → Secrets and variables → Actions → Variables, shto `API` me adresën e serverit, pa `/` në fund.

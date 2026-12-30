@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 env:
-  # Adresa e serverit. Bosh = version prove. Vendoset te Settings → Variables → API.
-  API: ${{ vars.API }}
+  # Adresa e serverit. Mund të ndërrohet te Settings → Variables → API.
+  API: ${{ vars.API || 'https://server-production-a904114f.up.railway.app' }}
   KRIJO: flutter create --org com.besnikbegunca --project-name gjithcka
 
 jobs:
@@ -125,6 +125,7 @@ jobs:
   windows:
     needs: testet
     runs-on: windows-latest
+    permissions: { contents: write }
     defaults: { run: { working-directory: app, shell: bash } }
     steps:
       - uses: actions/checkout@v5
@@ -158,3 +159,9 @@ jobs:
           Stop-Process -Id $p.Id
       - uses: actions/upload-artifact@v4
         with: { name: Windows, path: dist/Gjithcka-nga-Kina-Windows.exe }
+      - name: Ruaj instaluesin në degën "windows"
+        working-directory: dist
+        run: |
+          git init -q -b windows; git add Gjithcka-nga-Kina-Windows.exe
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "$GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" windows

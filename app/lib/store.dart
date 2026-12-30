@@ -90,7 +90,7 @@ class Kerkesa {
         name = j['name'] as String? ?? '',
         phone = j['phone'] as String? ?? '',
         city = j['city'] as String? ?? '',
-        photo = _url(j['photo'] as String?),
+        photo = _url(j['photo'] as String?) ?? katalogu.where((a) => a.id == j['catalog']).firstOrNull?.foto,
         depotPhoto = _url(j['depot_photo'] as String?),
         offers = [for (final o in j['offers'] as List? ?? []) Oferta.fromJson(Map<String, dynamic>.from(o as Map))],
         transport = j['transport'] as int? ?? 0,

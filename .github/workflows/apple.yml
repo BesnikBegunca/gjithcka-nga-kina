@@ -20,7 +20,7 @@ jobs:
     env:
       P: ${{ inputs.pajisja }}
       V: ${{ inputs.version }}
-      API: ${{ vars.API }}
+      API: ${{ vars.API || 'https://server-production-a904114f.up.railway.app' }}
       BN: ${{ github.run_number }}
       TEAM: ${{ secrets.APPLE_TEAM_ID }}
       KID: ${{ secrets.ASC_KEY_ID }}
