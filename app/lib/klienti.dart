@@ -384,6 +384,7 @@ class _KerkesaReState extends State<KerkesaRe> {
       final nr = await klienti.dergo(k, foto);
       if (!mounted) return;
       unawaited(HapticFeedback.mediumImpact());
+      setState(() => busy = false); // Rrotulluesi mos të punojë pas dritares.
       final kodi = klienti.miat.where((x) => x.nr == nr).firstOrNull?.kodi ?? '';
       await showDialog<void>(context: context, builder: (_) => UDergua(kodi.isEmpty ? 'Nr. $nr' : kodi));
       if (!mounted) return;
