@@ -117,12 +117,16 @@ class Kerkesa {
         transport = j['transport'] as int? ?? 0,
         customs = j['customs'] as int? ?? 0,
         chosen = j['chosen'] as int?,
+        arrin = j['arrin'] as String? ?? '',
         dates = Map<String, String>.from(j['dates'] as Map? ?? {});
 
   static String? url(String? p) => p != null && p.startsWith('/') ? '$api$p' : p;
 
   final int nr, qty, transport, customs;
   final String status, title, link, note, name, phone, city, shenimi;
+
+  /// Data kur pritet malli, "2027-01-30"; bosh kur s'dihet.
+  final String arrin;
   final bool biz, container;
   final String? photo, depotPhoto;
   final List<Oferta> offers;
@@ -138,6 +142,15 @@ class Kerkesa {
   }
 
   int total([int? i]) => offers.isEmpty ? 0 : offers[i ?? chosen ?? meELira].price + transport + customs;
+  /// Ditët deri te arritja; null kur s'ka datë, ka kaluar ose malli ka mbërri.
+  int? get dite {
+    final d = DateTime.tryParse(arrin);
+    if (d == null || status == 'delivered') return null;
+    final n = DateTime.now();
+    final x = DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
+    return x > 0 ? x : null;
+  }
+
   bool get neRruge => const ['paid', 'depot', 'transit', 'customs'].contains(status);
   String get sasia => qty == 1 ? '1 copë' : '$qty copë';
 }
@@ -174,6 +187,8 @@ abstract class Depo {
   Future<Kerkesa> pranoNgaEkipi(int nr, int i);
   Future<void> fshiNgaEkipi(int nr);
   Future<Kerkesa> shenimi(int nr, String text);
+  Future<Kerkesa> arrin(int nr, String data);
+  Future<void> pajisja(Map<String, dynamic> p);
 }
 
 class ServerDepo implements Depo {
@@ -207,7 +222,7 @@ class ServerDepo implements Depo {
       d = null;
     }
     if (a.statusCode >= 400) {
-      if (a.statusCode == 401 && ekipi) await prefs.remove('ekipi');
+      if (a.statusCode == 401 && ekipi && path != '/pajisja') await prefs.remove('ekipi');
       final t = d is Map ? d['detail'] : null;
       throw Gabim(t is String ? t : 'Diçka shkoi keq. Provo përsëri.', a.statusCode);
     }
@@ -264,6 +279,10 @@ class ServerDepo implements Depo {
   Future<void> fshiNgaEkipi(int nr) => _send('DELETE', '/ekipi/kerkesat/$nr', ekipi: true);
   @override
   Future<Kerkesa> shenimi(int nr, String t) async => _k(await _send('PUT', '/ekipi/kerkesat/$nr/shenimi', ekipi: true, body: {'text': t}));
+  @override
+  Future<Kerkesa> arrin(int nr, String d) async => _k(await _send('PUT', '/ekipi/kerkesat/$nr/arrin', ekipi: true, body: {'data': d}));
+  @override
+  Future<void> pajisja(Map<String, dynamic> p) => _send('POST', '/pajisja', ekipi: hyre, body: p);
 }
 
 /// Të njëjtat rregulla si serveri, por gjithçka rri në këtë pajisje.
@@ -291,7 +310,7 @@ class ProveDepo implements Depo {
       return {
         'nr': nr, 'status': st, 'title': t, 'qty': q, 'biz': q > 1 || kont, 'container': kont, 'link': '', 'note': '',
         'name': 'Klient prove', 'phone': '044 000 000', 'city': 'Prishtinë', 'photo': foto, 'depot_photo': i >= 5 ? 'assets/foto/kutia.png' : null,
-        'offers': [for (final o in of) o.toJson()], 'transport': tr, 'customs': dg, 'chosen': z,
+        'offers': [for (final o in of) o.toJson()], 'transport': tr, 'customs': dg, 'chosen': z, 'arrin': i >= 4 && i < 8 ? DateTime.now().add(Duration(days: 45 - d)).toIso8601String().substring(0, 10) : '',
         'dates': {for (var s = 0; s <= i; s++) if (s != 1 || i == 1) rrjedha[s]: _para((d - s * 3).clamp(0, 99))}, 'token': 'prove', //
       };
     }
@@ -411,6 +430,16 @@ class ProveDepo implements Depo {
     await _ruaj();
     return Kerkesa.fromJson(m);
   }
+
+  @override
+  Future<Kerkesa> arrin(int nr, String d) async {
+    final m = _m(nr)..['arrin'] = d;
+    await _ruaj();
+    return Kerkesa.fromJson(m);
+  }
+
+  @override
+  Future<void> pajisja(Map<String, dynamic> p) async {}
 }
 
 /// Gjendja e aplikacionit për klientin: kërkesat e veta dhe të dhënat që mos t'i shkruajë dy herë.
@@ -432,6 +461,9 @@ class Klienti extends ChangeNotifier {
       ];
   String _token(int nr) => _ids.firstWhere((x) => x.$1 == nr, orElse: () => (nr, '')).$2;
   Future<void> _ruaj(List<(int, String)> l) => prefs.setStringList('miat', [for (final x in l) '${x.$1}|${x.$2}']);
+
+  List<(int, String)> get celesat => _ids;
+  String celesi(int nr) => _token(nr);
 
   int get presin => miat.where((k) => k.status == 'offered').length;
 

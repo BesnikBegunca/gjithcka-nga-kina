@@ -189,6 +189,24 @@ void main() {
     expect((await klienti.depo.lista()).firstWhere((k) => k.nr == 145).chosen, 2);
   });
 
+  testWidgets('kompjuteri: data e arritjes', (t) async {
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Dërgesat'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Nr. 142'));
+    await t.pumpAndSettle();
+    final data = find.textContaining('Pritet rreth', skipOffstage: false);
+    await t.scrollUntilVisible(data, 200, scrollable: find.descendant(of: find.byType(Detajet), matching: find.byType(Scrollable)).first);
+    await t.pumpAndSettle();
+    await t.tap(data);
+    await t.pumpAndSettle();
+    await foto(t, 'mac-9-data');
+    await t.tap(find.byType(TextButton).last);
+    await t.pumpAndSettle();
+    await foto(t, 'mac-10-dergesa');
+  });
+
   testWidgets('kompjuteri: ekrani i hyrjes', (t) async {
     await klienti.depo.dil();
     await hap(t, mac, const Ekipi());
@@ -202,7 +220,7 @@ void main() {
     await t.tap(find.textContaining('Nr. 146'));
     await t.pumpAndSettle();
     await foto(t, 'tel-10-paneli-detajet');
-    await t.pageBack();
+    await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
     await t.tap(find.text('Produktet'));
     await t.pumpAndSettle();

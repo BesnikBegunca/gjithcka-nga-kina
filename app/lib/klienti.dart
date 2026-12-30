@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'njoftimet.dart';
 import 'paneli.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -98,6 +99,7 @@ class _KreuState extends State<Kreu> with WidgetsBindingObserver {
     if (s != AppLifecycleState.resumed) return;
     klienti.rifresko();
     klienti.rifreskoDyqanin();
+    Njoftimet.i.kontrollo();
   }
 
   @override
@@ -372,6 +374,8 @@ class _KerkesaReState extends State<KerkesaRe> {
       if (!mounted) return;
       njofto(context, 'Kërkesa u dërgua. Ofertën e gjen te Porositë.');
       Navigator.pop(context, true);
+      // Tash ka kuptim me pyet: oferta vjen më vonë, kur aplikacioni është i mbyllur.
+      if (Njoftimet.i.gjendja.value == 'papyetur') await Njoftimet.i.lejo();
     } on Gabim catch (e) {
       if (!mounted) return;
       setState(() => busy = false);
@@ -560,7 +564,7 @@ class _PorosiaState extends State<Porosia> {
               color: blue,
               onRefresh: klienti.rifresko,
               child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
-                if (ndjekje) ...[const Etiketa(), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
+                if (ndjekje) ...[const Etiketa(), if (k.dite != null) _dite(k), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
                 if (!ndjekje) Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
                 const SizedBox(height: 12),
                 Text(k.title, style: ts(23, w: 850, ls: -.02, h: 1.15)),
@@ -606,6 +610,16 @@ class _PorosiaState extends State<Porosia> {
                   ),
           );
         },
+      );
+
+  Widget _dite(Kerkesa k) => Container(
+        color: blue,
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(k.dite == 1 ? '1 ditë' : '${k.dite} ditë', style: titull(40, c: lime)),
+          const SizedBox(width: 12),
+          Expanded(child: Text('deri në Kosovë, rreth ${dita(k.arrin)}', style: ts(16, w: 600, c: Colors.white))),
+        ]),
       );
 
   Widget _kuti(String t, String b) => Container(
@@ -750,6 +764,13 @@ class Une extends StatelessWidget {
       r(Icons.call_outlined, numri(klienti.dyqani.telefoni), () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
       r(Icons.alternate_email_sharp, '${klienti.dyqani.instagram} në Instagram', () => hapLink(context, 'https://www.instagram.com/${klienti.dyqani.instagram}/')),
       if (!klienti.depo.prove) r(Icons.lock_outline_sharp, 'Privatësia', () => hapLink(context, '$api/privatesia')),
+      ValueListenableBuilder(
+        valueListenable: Njoftimet.i.gjendja,
+        builder: (context, g, _) => g == null
+            ? const SizedBox.shrink()
+            : r(g == 'lejuar' ? Icons.notifications_active_outlined : Icons.notifications_none_sharp, g == 'lejuar' ? 'Njoftimet janë të ndezura' : 'Ndizi njoftimet',
+                () => g == 'papyetur' ? Njoftimet.i.lejo() : Njoftimet.i.cilesimet()),
+      ),
       r(Icons.badge_outlined, 'Hyrja e ekipit', () => shko(context, const Ekipi())),
       const SizedBox(height: 18),
       Text(

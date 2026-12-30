@@ -47,6 +47,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
+      - name: Bundle ID-të dhe njoftimet te Apple
+        if: env.P == 'ios'
+        working-directory: .
+        run: python3 -m pip install -q --break-system-packages 'pyjwt[crypto]' && python3 ci/identifikuesit.py
       - name: Përgatit dhe ndërto
         run: |
           flutter create --org com.besnikbegunca --project-name gjithcka --platforms=ios,android,macos,windows .
@@ -55,6 +59,10 @@ jobs:
           flutter pub get
           dart run flutter_launcher_icons
           flutter test
+          if [ $P = ios ]; then
+            gem list -i xcodeproj >/dev/null || gem install xcodeproj --no-document --user-install
+            ruby tool/iphone/shto_widget.rb "$V" "$BN"
+          fi
           X=$([ $P = ios ] && echo --no-codesign || true)
           flutter build $P --release $X --build-name "$V" --build-number "$BN" --dart-define=API="$API"
       - name: Arkivo dhe dërgo
@@ -65,10 +73,31 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$HOME/private_keys/AuthKey_${KID}.p8" \
             -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" \
             $([ $P = ios ] && echo 'CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO') archive
+          if [ $P = ios ]; then
+            # Lejet (njoftimet, ruajtja e përbashkët) shënohen me nënshkrim të përkohshëm; Apple e ndërron te eksporti.
+            A=build/Runner.xcarchive/Products/Applications/Runner.app
+            find "$A/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign -f -s - {} \;
+            codesign -f -s - --entitlements tool/iphone/widget/Widget.entitlements --generate-entitlement-der "$A/PlugIns/GjithckaWidget.appex"
+            codesign -f -s - --entitlements tool/iphone/Runner.entitlements --generate-entitlement-der "$A"
+          fi
           sed "s/__TEAM_ID__/$TEAM/" ../ci/ExportOptions.plist > build/ExportOptions.plist
-          xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportOptionsPlist build/ExportOptions.plist \
-            -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath "$HOME/private_keys/AuthKey_${KID}.p8" \
-            -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
+          eksporto() {
+            xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportOptionsPlist "$1" -exportPath "$2" \
+              -allowProvisioningUpdates -authenticationKeyPath "$HOME/private_keys/AuthKey_${KID}.p8" \
+              -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
+          }
+          if [ $P = ios ]; then
+            # Së pari provohet se paketa e nënshkruar i ka njoftimet; pastaj dërgohet.
+            sed 's/<string>upload</<string>export</' build/ExportOptions.plist > build/Prova.plist
+            eksporto build/Prova.plist build/prova
+            cd build/prova; unzip -q *.ipa
+            codesign -d --entitlements - --xml Payload/Runner.app | plutil -p - | tee e.txt
+            codesign -d --entitlements - --xml Payload/Runner.app/PlugIns/GjithckaWidget.appex | plutil -p - | tee w.txt
+            for f in e w; do grep -q 'gjithcka.shared' $f.txt || { echo "::error::Mungon ruajtja e përbashkët ($f)"; exit 1; }; done
+            grep -q '"aps-environment" => "production"' e.txt || { echo "::error::Mungojnë njoftimet te paketa"; exit 1; }
+            cd ../..
+          fi
+          eksporto build/ExportOptions.plist build/export
       - name: Fshij çelësin
         if: always()
         working-directory: .

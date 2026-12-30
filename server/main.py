@@ -15,6 +15,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
+from njoftimet import Njoftimet, euro
+
 DATA = Path(os.environ.get("DATA", "./data"))
 FOTO = DATA / "foto"
 FOTO.mkdir(parents=True, exist_ok=True)
@@ -77,6 +79,8 @@ def nise():
 
 
 nise()
+njoftimet = Njoftimet(db, lock)
+njoftimet.nis()
 
 app = FastAPI(title="Gjithçka nga Kina", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -217,11 +221,13 @@ def shto(k: Kerkese, e: bool) -> dict:
     if k.link and not re.match(r"https?://", k.link):
         raise HTTPException(422, "Linku duhet të fillojë me https://")
     d = k.model_dump(exclude={"photo"})
-    d |= {"photo": ruaj_foto(k.photo) or foto_produkti(k.catalog), "shenimi_ekipit": "", "depot_photo": None, "offers": [], "transport": 0, "customs": 0, "chosen": None, "dates": {"new": tani()}}
+    d |= {"photo": ruaj_foto(k.photo) or foto_produkti(k.catalog), "shenimi_ekipit": "", "depot_photo": None, "offers": [], "transport": 0, "customs": 0, "chosen": None, "arrin": "", "dates": {"new": tani()}}
     token = secrets.token_urlsafe(24)
     with lock:
         cur = db.execute("INSERT INTO req(token,status,data) VALUES(?,?,?)", (h(token), "new", json.dumps(d, ensure_ascii=False)))
         db.commit()
+    if not e:
+        njoftimet.ekipit(cil("sesioni"), f"Kërkesë e re nga {k.name}", f"{k.title}, {k.qty} copë, {k.city}", cur.lastrowid)
     return {"token": token, **pamja(cur.lastrowid, "new", d, e)}
 
 
@@ -245,6 +251,7 @@ def prano(nr: int, z: Zgjedhja, x_token: str = Header("")):
         d["chosen"] = z.i
         d["dates"]["accepted"] = tani()
         shkruaj(nr, "accepted", d)
+        njoftimet.ekipit(cil("sesioni"), f"{d['name']} e pranoi ofertën", f"{d['title']}: {euro(d['offers'][z.i]['price'] + d['transport'] + d['customs'])}", nr)
         return pamja(nr, "accepted", d, False)
 
 
@@ -256,6 +263,7 @@ def fshi(nr: int, x_token: str = Header("")):
         if r["status"] in ("paid", "depot", "transit", "customs"):
             raise HTTPException(409, "Porosia është në rrugë. Na telefono për ta ndryshuar.")
         fshi_foto(d["photo"]); fshi_foto(d["depot_photo"])
+        njoftimet.fshi_kerkesen(nr)
         db.execute("DELETE FROM req WHERE nr=?", (nr,)); db.commit()
     return {"ok": True}
 
@@ -389,8 +397,28 @@ def fshi_nga_ekipi(nr: int):
         if r["status"] not in ("delivered", "cancelled"):
             raise HTTPException(409, "Anuloje ose dorëzoje së pari, pastaj fshihet.")
         fshi_foto(d["photo"]); fshi_foto(d["depot_photo"])
+        njoftimet.fshi_kerkesen(nr)
         db.execute("DELETE FROM req WHERE nr=?", (nr,)); db.commit()
     return {"ok": True}
+
+
+class Arrin(BaseModel):
+    data: str = Field(pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+
+
+@app.put("/ekipi/kerkesat/{nr}/arrin", dependencies=[Depends(ekipi)])
+def arrin(nr: int, a: Arrin):
+    if a.data:
+        try:
+            datetime.strptime(a.data, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(422, "Data nuk është e saktë.")
+    with lock:
+        r, d = merr(nr)
+        d["arrin"] = a.data
+        shkruaj(nr, r["status"], d)
+        njoftimet.levize(nr, r["status"], d)
+        return pamja(nr, r["status"], d, True)
 
 
 class Shenimi(BaseModel):
@@ -445,6 +473,7 @@ def oferta(nr: int, o: OfertaPlote):
         d |= o.model_dump()
         d["dates"]["offered"] = tani()
         shkruaj(nr, "offered", d)
+        njoftimet.klientit(nr, "offered", d)
         return pamja(nr, "offered", d, True)
 
 
@@ -476,7 +505,57 @@ def gjendja(nr: int, g: Gjendja):
             fshi_foto(d["depot_photo"])
             d["depot_photo"] = ruaj_foto(g.depot_photo)
         shkruaj(nr, g.status, d)
+        para = RRJEDHA.index(st) if st in RRJEDHA else -1
+        if g.status == "cancelled" and st != "cancelled" or g.status in RRJEDHA and RRJEDHA.index(g.status) > para:
+            njoftimet.klientit(nr, g.status, d)
+        elif g.status != st:  # Kthim mbrapa: karta rregullohet pa njoftim.
+            njoftimet.levize(nr, g.status, d)
         return pamja(nr, g.status, d, True)
+
+
+# ---------- telefonat ----------
+TOKEN = r"^[0-9a-f]{64,400}$"
+
+
+class Celesi(BaseModel):
+    nr: int
+    celesi: str = Field(max_length=100)
+
+
+class Pajisja(BaseModel):
+    token: str = Field(pattern=TOKEN)
+    fillimi: str = Field("", pattern=r"^[0-9a-f]{0,400}$")
+    kerkesat: list[Celesi] = Field([], max_length=100)
+
+
+@app.post("/pajisja")
+def pajisja(p: Pajisja, request: Request, authorization: str = Header("")):
+    """Telefoni e dërgon gjendjen e plotë; çka mungon këtu nuk ndiqet më."""
+    kufizo(request, "pajisja", 240, 3600)
+    nrs = []
+    for k in p.kerkesat:
+        r = db.execute("SELECT token FROM req WHERE nr=?", (k.nr,)).fetchone()
+        if r and hmac.compare_digest(r["token"], h(k.celesi)):
+            nrs.append(k.nr)
+    sesioni = ""
+    if authorization:
+        try:
+            ekipi(authorization)
+            sesioni = cil("sesioni")
+        except HTTPException:
+            pass
+    njoftimet.regjistro(p.token, p.fillimi, sesioni, nrs)
+    return {"ok": True, "kerkesat": nrs, "ekipi": bool(sesioni)}
+
+
+class Karta(BaseModel):
+    token: str = Field(pattern=TOKEN)
+
+
+@app.post("/kerkesat/{nr}/karta")
+def karta(nr: int, k: Karta, rd=Depends(klienti)):
+    njoftimet.karta(nr, k.token)
+    return {"ok": True}
 
 
 # ---------- të tjera ----------

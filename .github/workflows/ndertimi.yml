@@ -80,6 +80,7 @@ jobs:
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v5
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -1)"; xcodebuild -version
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Përgatit projektet
@@ -89,6 +90,12 @@ jobs:
           dart run tool/setup.dart
           flutter pub get
           dart run flutter_launcher_icons
+      - name: Widget-i i iPhone-it
+        run: |
+          mkdir -p screenshots
+          swiftc -parse-as-library -target "$(uname -m)-apple-macos14" tool/iphone/widget/Porosia.swift tool/iphone/widget/Pamjet.swift tool/iphone/pamje.swift -o "$RUNNER_TEMP/pamje" && "$RUNNER_TEMP/pamje" screenshots/widget.png
+          gem list -i xcodeproj >/dev/null || gem install xcodeproj --no-document --user-install
+          ruby tool/iphone/shto_widget.rb 1.0.0 1
       - name: iPhone (pa nënshkrim)
         run: flutter build ios --release --no-codesign --dart-define=API="$API"
       - name: Mac

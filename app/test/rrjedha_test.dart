@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gjithcka/klienti.dart';
+import 'package:gjithcka/njoftimet.dart';
 import 'package:gjithcka/store.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,6 +67,16 @@ void main() {
     klienti = Klienti(await SharedPreferences.getInstance());
     await klienti.rifreskoDyqanin();
     expect(numri(klienti.dyqani.telefoni), '+383 44 111 222');
+  });
+
+  test('widget-i e merr porosinë në rrugë', () async {
+    await klienti.prefs.setStringList('miat', ['145|x', '142|x', '139|x']);
+    await klienti.rifresko();
+    expect(Njoftimet.kryesorja(klienti.miat)!.nr, isIn([142, 139]));
+    final d = DateTime.now().add(const Duration(days: 12)).toIso8601String().substring(0, 10);
+    expect((await klienti.depo.arrin(142, d)).dite, 12);
+    expect((await klienti.depo.gjendja(142, 'delivered')).dite, null);
+    expect(Njoftimet.kryesorja([]), null);
   });
 
   test('numri për WhatsApp', () {

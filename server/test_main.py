@@ -86,6 +86,66 @@ def test_fjalekalimi():
     assert f("krejt-i-ri-123", "vetem-per-teste").status_code == 200
 
 
+def test_njoftimet(monkeypatch):
+    main._hits.clear()
+    dal = []
+    pergj = {}
+
+    def dergo(token, p, live=False):
+        dal.append((token, p, live))
+        return pergj.get(token, (200, ""))
+
+    n = main.Njoftimet(main.db, main.lock, dergo)
+    n._shto = lambda f, *a: f(*a)
+    monkeypatch.setattr(main, "njoftimet", n)
+    e = ekip()
+    tel, start, ekipa, kartat = "a" * 64, "b" * 80, "c" * 64, "d" * 90
+    assert c.post("/pajisja", json={"token": ekipa}, headers=e).json()["ekipi"] is True
+    k = c.post("/kerkesat", json=K).json()
+    nr, kl = k["nr"], {"nr": k["nr"], "celesi": k["token"]}
+    assert dal[-1][0] == ekipa and "Kërkesë e re" in dal[-1][1]["aps"]["alert"]["title"]
+    assert c.post("/pajisja", json={"token": tel, "fillimi": start, "kerkesat": [kl, {"nr": nr, "celesi": "gabim"}]}).json()["kerkesat"] == [nr]
+    assert c.post("/pajisja", json={"token": tel, "fillimi": start, "kerkesat": [{"nr": nr, "celesi": "gabim"}]}).json()["kerkesat"] == []
+    c.post("/pajisja", json={"token": tel, "fillimi": start, "kerkesat": [kl]})
+    dal.clear()
+    c.put(f"/ekipi/kerkesat/{nr}/oferta", json={"offers": [{"price": 11800}], "transport": 4200, "customs": 3300}, headers=e)
+    assert [x[0] for x in dal] == [tel] and "193 €" in dal[0][1]["aps"]["alert"]["body"]
+    c.post(f"/kerkesat/{nr}/prano", json={"i": 0}, headers={"X-Token": k["token"]})
+    dal.clear()
+    st = lambda s: c.patch(f"/ekipi/kerkesat/{nr}", json={"status": s}, headers=e).status_code
+    assert st("paid") == 200
+    assert [(x[0], x[2]) for x in dal] == [(tel, False), (start, True)] and dal[1][1]["aps"]["event"] == "start"
+    assert dal[1][1]["aps"]["attributes"] == {"nr": nr, "titulli": "Kolltuk bouclé"}
+    assert c.post(f"/kerkesat/{nr}/karta", json={"token": kartat}).status_code == 404
+    c.post(f"/kerkesat/{nr}/karta", json={"token": kartat}, headers={"X-Token": k["token"]})
+    dal.clear()
+    st("transit")
+    assert dal[-1][0] == kartat and dal[-1][1]["aps"]["event"] == "update" and dal[-1][1]["aps"]["content-state"]["hapi"] == 2
+    dal.clear()
+    assert c.put(f"/ekipi/kerkesat/{nr}/arrin", json={"data": "2027-02-31"}, headers=e).status_code == 422
+    c.put(f"/ekipi/kerkesat/{nr}/arrin", json={"data": "2027-01-30"}, headers=e)
+    assert [x[2] for x in dal] == [True] and dal[0][1]["aps"]["content-state"]["arrin"] == "2027-01-30"
+    dal.clear(); st("depot")  # Mbrapa: pa njoftim
+    assert [x[2] for x in dal] == [True]
+    pergj[kartat] = (410, "Unregistered"); dal.clear(); st("customs")
+    assert [x[0] for x in dal] == [tel, kartat, start]
+    c.post(f"/kerkesat/{nr}/karta", json={"token": "e" * 90}, headers={"X-Token": k["token"]})
+    pergj[tel] = (410, "Unregistered"); dal.clear(); st("delivered")
+    assert dal[-1][1]["aps"]["event"] == "end" and not main.db.execute("SELECT 1 FROM karta").fetchone()
+    assert not main.db.execute("SELECT 1 FROM pajisja WHERE token=?", (tel,)).fetchone()
+
+
+def test_apns_jwt(monkeypatch):
+    import jwt, njoftimet
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization as s
+    k = ec.generate_private_key(ec.SECP256R1())
+    pem = k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode()
+    for p in (pem, pem.replace("\n", " "), pem.replace("\n", "\\n")):
+        monkeypatch.setenv("APNS_KEY", p); monkeypatch.setenv("APNS_KEY_ID", "ABC1234567")
+        assert jwt.decode(njoftimet.Apns()._jwt(), k.public_key(), algorithms=["ES256"])["iss"] == "BZLY382S54"
+
+
 def test_mbrojtja():
     main._hits.clear()
     for h in ({}, {"Authorization": "Bearer 9999999999.abc"}, {"Authorization": "x"}):

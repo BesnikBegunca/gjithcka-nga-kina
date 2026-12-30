@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'klienti.dart';
 import 'menaxhimi.dart';
+import 'njoftimet.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -32,6 +34,7 @@ class _EkipiState extends State<Ekipi> {
       await klienti.depo.hyr(f.text);
       f.clear();
       hyre = true;
+      unawaited(Njoftimet.i.gjendja.value == 'papyetur' ? Njoftimet.i.lejo() : Njoftimet.i.sinkronizo());
     } on Gabim catch (e) {
       if (mounted) njofto(context, e);
     }
@@ -112,10 +115,20 @@ class _PaneliState extends State<Paneli> {
     try {
       final l = await klienti.depo.lista();
       if (!mounted) return;
+      final fundit = klienti.prefs.getInt('ekipi_fundit') ?? 0, para = krejt;
+      final reja = [for (final k in l) if (k.nr > fundit && k.status == 'new') k];
+      final max = l.fold(fundit, (a, k) => k.nr > a ? k.nr : a);
+      if (max > fundit) await klienti.prefs.setInt('ekipi_fundit', max);
+      if (!mounted) return;
       setState(() {
         krejt = l;
         gabim = null;
       });
+      // Paneli është i hapur: tingull dhe shirit, pa pas nevojë me e rifresku.
+      if (para != null && reja.isNotEmpty) {
+        unawaited(SystemSound.play(SystemSoundType.alert));
+        njofto(context, reja.length == 1 ? 'Kërkesë e re nga ${reja.first.name}: ${reja.first.title}' : '${reja.length} kërkesa të reja');
+      }
     } on Gabim catch (e) {
       if (!mounted) return;
       if (e.kodi == 401) return widget.onDil();
@@ -151,6 +164,7 @@ class _PaneliState extends State<Paneli> {
 
   Future<void> _dil() async {
     await klienti.depo.dil();
+    unawaited(Njoftimet.i.sinkronizo());
     if (mounted) widget.onDil();
   }
 
@@ -442,6 +456,18 @@ class _DetajetState extends State<Detajet> {
     if (f != null) await _bej(() => klienti.depo.gjendja(k.nr, k.status, foto: f), 'Fotoja iu shtua porosisë.');
   }
 
+  Future<void> _data() async {
+    final sot = DateUtils.dateOnly(DateTime.now()), d = DateTime.tryParse(k.arrin);
+    final x = await showDatePicker(
+      context: context,
+      initialDate: d != null && !d.isBefore(sot) ? d : sot.add(const Duration(days: 30)),
+      firstDate: sot,
+      lastDate: sot.add(const Duration(days: 365)),
+      helpText: 'Kur pritet malli në Kosovë?',
+    );
+    if (x != null) await _bej(() => klienti.depo.arrin(k.nr, x.toIso8601String().substring(0, 10)), 'Klienti e sheh sa ditë kanë mbetur.');
+  }
+
   Future<void> _anulo() async {
     if (await pyet(context, 'Ta anulojmë?', 'Klienti e sheh që kërkesa ${k.nr} u anulua.', 'Anuloje')) {
       await _bej(() => klienti.depo.gjendja(k.nr, 'cancelled'), 'Kërkesa u anulua.');
@@ -549,6 +575,22 @@ class _DetajetState extends State<Detajet> {
       ] else ...[
         if (k.offers.isNotEmpty) _rr('Totali', '${euro(k.total())}${k.chosen != null && k.offers[k.chosen!].supplier.isNotEmpty ? ', ${k.offers[k.chosen!].supplier}' : ''}'),
         if (hapat.contains(k.status)) Ndjekja(k),
+        if (k.neRruge || k.status == 'accepted')
+          Material(
+            color: off,
+            child: InkWell(
+              onTap: busy ? null : _data,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                child: Row(children: [
+                  const Icon(Icons.event_outlined, color: blue),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(k.arrin.isEmpty ? 'Vendos kur pritet malli' : 'Pritet rreth ${dita(k.arrin)}', style: ts(16, w: 700))),
+                  if (k.dite != null) Text(k.dite == 1 ? '1 ditë' : '${k.dite} ditë', style: ts(18, w: 900, ls: -.02)),
+                ]),
+              ),
+            ),
+          ),
         if (tjetri != null) ...[
           const SizedBox(height: 10),
           Buton('Vendos: ${emri(tjetri)}', busy: busy, icon: Icons.arrow_forward_sharp, onTap: () => _bej(() => klienti.depo.gjendja(k.nr, tjetri), 'Klienti e sheh hapin e ri.')),
