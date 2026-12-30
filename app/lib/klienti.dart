@@ -894,7 +894,7 @@ class Ndjekja extends StatelessWidget {
                 Expanded(
                   child: Stack(alignment: Alignment.topCenter, children: [
                     Container(width: 4, color: const Color(0xFFC5C6BE)),
-                    if (i < at) FractionallySizedBox(heightFactor: hyrja, child: Container(width: 4, color: ink)),
+                    if (i < at) Positioned.fill(child: Align(alignment: Alignment.topCenter, child: FractionallySizedBox(heightFactor: hyrja, child: Container(width: 4, color: ink)))),
                   ]),
                 ),
             ]),
