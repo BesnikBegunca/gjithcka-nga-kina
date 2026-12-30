@@ -45,6 +45,11 @@ void main() {
               : s.replaceFirst('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application'))
           .replaceFirst(RegExp('android:label="[^"]*"'), 'android:label="$emri"'));
 
+  // Lint-i i Android-it rrëzohet vetë te image_picker (gabim i veglës, jo i kodit), prandaj nuk e ndal ndërtimin.
+  for (final f in ['android/build.gradle.kts', 'android/build.gradle']) {
+    edit(f, (s) => s.contains('lintVital') ? s : '$s\nsubprojects { tasks.configureEach { if (name.startsWith("lintVital")) enabled = false } }\n');
+  }
+
   // Mac: rrjeti dhe zgjedhja e fotove brenda sandbox-it.
   for (final n in ['DebugProfile', 'Release']) {
     edit(
