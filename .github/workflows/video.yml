@@ -1,0 +1,20 @@
+name: Video
+on: { push: { branches: [video] } }
+permissions: { contents: write }
+jobs:
+  regjistro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: mkdir -p build/video; set -o pipefail; flutter test test/video_test.dart 2>&1 | tee build/video/log.txt
+      - if: always()
+        run: |
+          cp -r build/video /tmp/p; cd /tmp/p; git init -q -b video-pamje
+          echo "$GITHUB_SHA" > commit.txt; git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Kuadrot"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" video-pamje

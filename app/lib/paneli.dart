@@ -274,7 +274,7 @@ class _PaneliState extends State<Paneli> {
                 ),
               ),
             const SizedBox(height: 24),
-            if (klienti.depo.prove) Padding(padding: const EdgeInsets.only(left: 12), child: Text('Version prove, me kërkesa shembull', style: ts(14, c: Colors.white))),
+            if (klienti.depo.prove && videoFoto == null) Padding(padding: const EdgeInsets.only(left: 12), child: Text('Version prove, me kërkesa shembull', style: ts(14, c: Colors.white))),
             Align(alignment: Alignment.centerLeft, child: Link('Dil', c: Colors.white, onTap: _dil)),
           ]),
         ),
@@ -310,7 +310,7 @@ class _PaneliState extends State<Paneli> {
       );
 
   Widget _shifrat() {
-    final tash = DateTime.now();
+    final tash = tani();
     final muaji = (krejt ?? []).where((k) {
       final d = DateTime.tryParse(k.dates['accepted'] ?? '')?.toLocal();
       return k.status != 'cancelled' && d != null && d.year == tash.year && d.month == tash.month;
@@ -463,7 +463,7 @@ class _DetajetState extends State<Detajet> {
   }
 
   Future<void> _data() async {
-    final sot = DateUtils.dateOnly(DateTime.now()), d = DateTime.tryParse(k.arrin);
+    final sot = DateUtils.dateOnly(tani()), d = DateTime.tryParse(k.arrin);
     final x = await showDatePicker(
       context: context,
       initialDate: d != null && !d.isBefore(sot) ? d : sot.add(const Duration(days: 30)),

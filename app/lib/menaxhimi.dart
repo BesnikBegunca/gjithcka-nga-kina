@@ -429,7 +429,7 @@ class _CilesimetState extends State<Cilesimet> {
           child: ListView(children: [
             _kuti('Kontakti në aplikacion', [_f(tel, 'Telefoni dhe WhatsApp'), _f(insta, 'Instagrami'), Buton('Ruaj kontaktin', h: 52, icon: null, busy: busy, onTap: _kontakti)]),
             _kuti('Fjalëkalimi i ekipit', [
-              if (klienti.depo.prove)
+              if (klienti.depo.prove && videoFoto == null)
                 Text("Versioni prove s'ka fjalëkalim.", style: ts(17))
               else ...[
                 _f(v, 'Fjalëkalimi i tashëm', fsheh: true),

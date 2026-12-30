@@ -15,6 +15,7 @@ import 'store.dart';
 import 'theme.dart';
 
 Future<Uint8List?> zgjidhFoto(BuildContext context, ImageSource s) async {
+  if (videoFoto != null) return videoFoto;
   try {
     final x = await ImagePicker().pickImage(source: s, maxWidth: 1400, maxHeight: 1400, imageQuality: 82, requestFullMetadata: false);
     if (x == null) return null;
@@ -955,7 +956,7 @@ class Une extends StatelessWidget {
       r(Icons.badge_outlined, 'Hyrja e ekipit', () => shko(context, const Ekipi())),
       const SizedBox(height: 18),
       Text(
-          klienti.depo.prove
+          klienti.depo.prove && videoFoto == null
               ? 'Version prove. Kërkesat ruhen vetëm në këtë pajisje dhe nuk i shkojnë askujt.'
               : 'Pa llogari dhe pa fjalëkalim. Çdo kërkesë mund ta fshish vetë.',
           style: ts(15, c: mut)),

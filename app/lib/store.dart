@@ -55,6 +55,10 @@ String dita(String? iso) {
   return d == null ? '' : '${d.day} ${_muajt[d.month - 1]}';
 }
 
+DateTime Function() tani = () => DateTime.now();
+Uint8List? videoFoto;
+
+
 class Artikull {
   const Artikull(this.id, this.emri, this.foto, this.cmimi, {this.shenim = '', this.aktiv = true});
   Artikull.fromJson(Map<String, dynamic> j)
@@ -166,7 +170,7 @@ class Kerkesa {
   int? get dite {
     final d = DateTime.tryParse(arrin);
     if (d == null || status == 'delivered') return null;
-    final n = DateTime.now();
+    final n = tani();
     final x = DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
     return x > 0 ? x : null;
   }
@@ -325,27 +329,27 @@ class ProveDepo implements Depo {
   @override
   bool get hyre => prefs.getBool('prove_hyre') ?? false;
 
-  static String _para(int dite) => DateTime.now().subtract(Duration(days: dite)).toIso8601String();
+  static String _para(int dite) => tani().subtract(Duration(days: dite)).toIso8601String();
 
   static List<Map<String, dynamic>> _shembujt() {
     Map<String, dynamic> k(int nr, String t, int q, String st, String? foto, int d, {bool kont = false, List<Oferta> of = const [], int tr = 0, int dg = 0, int? z}) {
       final i = rrjedha.indexOf(st);
       return {
         'nr': nr, 'status': st, 'title': t, 'qty': q, 'biz': q > 1 || kont, 'container': kont, 'link': '', 'note': '',
-        'name': 'Klient prove', 'phone': '044 000 000', 'city': 'Prishtinë', 'photo': foto, 'depot_photo': i >= 5 ? 'assets/foto/kutia.png' : null,
-        'offers': [for (final o in of) o.toJson()], 'transport': tr, 'customs': dg, 'chosen': z, 'arrin': i >= 4 && i < 8 ? DateTime.now().add(Duration(days: 45 - d)).toIso8601String().substring(0, 10) : '',
+        'name': nr.isEven ? 'Blerim K.' : 'Dita H.', 'phone': '044 000 000', 'city': 'Prishtinë', 'photo': foto, 'depot_photo': i >= 5 ? 'assets/foto/kutia.png' : null,
+        'offers': [for (final o in of) o.toJson()], 'transport': tr, 'customs': dg, 'chosen': z, 'arrin': i >= 4 && i < 8 ? tani().add(Duration(days: 45 - d)).toIso8601String().substring(0, 10) : '',
         'dates': {for (var s = 0; s <= i; s++) if (s != 1 || i == 1) rrjedha[s]: _para((d - s * 3).clamp(0, 99))}, 'token': 'prove', 'kodi': 'GK-7KP2-A$nr', //
-        'klienti': nr.isEven ? 'a' : 'b', 'pajisja': nr.isEven ? 'iPhone 15 Pro, iOS 26.1' : 'Samsung SM-S918B, Android 16',
+        'klienti': nr.isEven ? 'a' : 'b', 'pajisja': nr.isEven ? 'Samsung Galaxy S23, Android 16' : 'iPhone 14, iOS 26.1',
       };
     }
 
     return [
-      k(147, 'Kolltuk bouclé, i kaltër', 1, 'new', 'assets/foto/kolltuk.png', 0),
-      k(146, 'Projektor', 20, 'searching', 'assets/foto/proj.jpg', 1),
+      k(147, 'Solarium vertikal', 2, 'searching', 'assets/foto/solv.jpg', 1),
+      k(146, 'Shirit për ecje', 4, 'searching', 'assets/foto/tread.jpg', 3),
       k(145, 'Set dentar R4', 1, 'offered', 'assets/foto/dent.jpg', 6, of: const [Oferta(290000, city: 'Foshan')]),
       k(144, 'Shirit për ecje', 2, 'accepted', 'assets/foto/tread.jpg', 9,
           of: const [Oferta(31000, city: 'Ningbo'), Oferta(28400, city: 'Yiwu')], tr: 9600, dg: 7100, z: 1),
-      k(142, 'Kolltuk bouclé, i kaltër', 1, 'transit', 'assets/foto/kolltuk.png', 20,
+      k(142, 'Projektor', 1, 'transit', 'assets/foto/proj.jpg', 20,
           of: const [Oferta(12600, city: 'Foshan'), Oferta(13900, city: 'Guangzhou'), Oferta(11800, city: 'Foshan')], tr: 4200, dg: 3300, z: 2),
       k(139, 'Solarium horizontal', 3, 'customs', 'assets/foto/solh.jpg', 26, kont: true, of: const [Oferta(1290000, city: 'Guangzhou')], z: 0),
     ];
@@ -355,7 +359,7 @@ class ProveDepo implements Depo {
   Map<String, dynamic> _m(int nr) => _all.firstWhere((m) => m['nr'] == nr, orElse: () => throw Gabim('Kërkesa nuk u gjet.', 404));
   String? _d(Uint8List? f) => f == null ? null : 'data:image/jpeg;base64,${base64Encode(f)}';
   Kerkesa _vendos(Map<String, dynamic> m, String st) {
-    if (m['status'] != st || st == 'offered') (m['dates'] as Map)[st] = DateTime.now().toIso8601String();
+    if (m['status'] != st || st == 'offered') (m['dates'] as Map)[st] = tani().toIso8601String();
     m['status'] = st;
     unawaited(_ruaj());
     return Kerkesa.fromJson(m);
@@ -367,7 +371,7 @@ class ProveDepo implements Depo {
     final art = _dyqani.produktet.where((a) => a.id == k['catalog']).firstOrNull;
     final m = <String, dynamic>{
       ...k, 'nr': nr, 'kodi': 'GK-7KP2-A$nr', 'klienti': k['pajisja_id'] ?? '', 'token': 'prove', 'status': 'new', 'photo': _d(foto) ?? art?.foto, 'depot_photo': null, 'offers': <dynamic>[], //
-      'transport': 0, 'customs': 0, 'chosen': null, 'dates': <String, String>{'new': DateTime.now().toIso8601String()},
+      'transport': 0, 'customs': 0, 'chosen': null, 'dates': <String, String>{'new': tani().toIso8601String()},
     };
     _all.insert(0, m);
     await _ruaj();
@@ -433,7 +437,7 @@ class ProveDepo implements Depo {
   Future<void> ruajProduktin(Artikull a, {Uint8List? foto}) {
     final l = [..._dyqani.produktet], i = l.indexWhere((x) => x.id == a.id);
     if (i < 0 && foto == null) throw Gabim('Shto një foto të produktit.');
-    final n = Artikull(i < 0 ? '${DateTime.now().microsecondsSinceEpoch}' : a.id, a.emri, _d(foto) ?? l[i].foto, a.cmimi, shenim: a.shenim, aktiv: a.aktiv);
+    final n = Artikull(i < 0 ? '${tani().microsecondsSinceEpoch}' : a.id, a.emri, _d(foto) ?? l[i].foto, a.cmimi, shenim: a.shenim, aktiv: a.aktiv);
     i < 0 ? l.add(n) : l[i] = n;
     return _ruajDyqanin(Dyqani(l, telefoni: _dyqani.telefoni, instagram: _dyqani.instagram));
   }
@@ -444,7 +448,7 @@ class ProveDepo implements Depo {
   @override
   Future<void> ruajKontaktin(String t, String i) => _ruajDyqanin(Dyqani(_dyqani.produktet, telefoni: t, instagram: i));
   @override
-  Future<void> ndrroFjalekalimin(String v, String r) async => throw Gabim("Versioni prove s'ka fjalëkalim.");
+  Future<void> ndrroFjalekalimin(String v, String r) async => {};
   @override
   Future<Kerkesa> krijoNgaEkipi(Map<String, dynamic> k, Uint8List? foto) async => Kerkesa.fromJson(await krijo(k, foto));
   @override
