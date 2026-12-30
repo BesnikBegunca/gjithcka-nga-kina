@@ -153,8 +153,12 @@ void main() {
     await t.pumpAndSettle();
     await foto(t, 'mac-8-kerkese-e-re');
     await t.enterText(find.byKey(const ValueKey('title')), 'Rafte metalike');
+    await t.tap(find.text('Ruaje kërkesën'));
+    await t.pumpAndSettle();
+    expect(find.text('Shkruaj numrin e telefonit.', skipOffstage: false), findsOneWidget);
     for (final (k, x) in [('name', 'Klient DM'), ('phone', '044111222'), ('city', 'Pejë')]) {
       await t.ensureVisible(find.byKey(ValueKey(k), skipOffstage: false));
+      await t.pumpAndSettle();
       await t.enterText(find.byKey(ValueKey(k)), x);
     }
     await t.tap(find.text('Ruaje kërkesën'));

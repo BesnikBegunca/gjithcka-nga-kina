@@ -54,7 +54,7 @@ class _ProduktetState extends State<Produktet> {
           padding: const EdgeInsets.only(bottom: 16),
           child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
             SizedBox(width: 200, child: Buton('Shto produkt', h: 50, icon: Icons.add_sharp, onTap: _hap)),
-            Text('Çka publikon këtu del menjëherë te "Gati për porosi" në telefon.', style: ts(16, c: mut)),
+            Text('Çka publikon këtu del te "Gati për porosi" sapo klienti e hap aplikacionin.', style: ts(16, c: mut)),
           ]),
         ),
       ),

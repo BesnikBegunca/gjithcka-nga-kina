@@ -90,6 +90,7 @@ class _PaneliState extends State<Paneli> {
   Object? gabim;
   int pjesa = 0;
   int? hapur;
+  final kerkimi = TextEditingController();
   String kerko = '';
   Timer? timer;
 
@@ -103,6 +104,7 @@ class _PaneliState extends State<Paneli> {
   @override
   void dispose() {
     timer?.cancel();
+    kerkimi.dispose();
     super.dispose();
   }
 
@@ -138,6 +140,7 @@ class _PaneliState extends State<Paneli> {
       pjesa = 0;
       hapur = k.nr;
       kerko = '';
+      kerkimi.clear();
     });
   }
 
@@ -173,12 +176,12 @@ class _PaneliState extends State<Paneli> {
       if (gjere) SizedBox(width: 210, child: _kerkimi()),
       IconButton(tooltip: 'Rifresko', onPressed: _merr, icon: const Icon(Icons.refresh_sharp)),
       const SizedBox(width: 4),
-      SizedBox(width: gjere ? 172 : 150, child: Buton('Kërkesë e re', h: 48, bg: ink, fg: Colors.white, icon: Icons.add_sharp, onTap: _reja)),
+      SizedBox(width: gjere ? 172 : 176, child: Buton('Kërkesë e re', h: 48, bg: ink, fg: Colors.white, icon: Icons.add_sharp, onTap: _reja)),
     ]);
     final mesi = switch (pjesa) {
       3 => const Produktet(),
       4 => Klientet(krejt ?? [], onHap: (tel) => setState(() {
-            kerko = tel;
+            kerko = kerkimi.text = tel;
             pjesa = 0;
           })),
       5 => Cilesimet(onDil: _dil),
@@ -190,7 +193,10 @@ class _PaneliState extends State<Paneli> {
           if (kerko.isNotEmpty)
             Row(children: [
               Expanded(child: Text('Rezultatet për "$kerko"', style: ts(16, w: 650))),
-              Link('Pastro', onTap: () => setState(() => kerko = '')),
+              Link('Pastro', onTap: () => setState(() {
+                    kerko = '';
+                    kerkimi.clear();
+                  })),
             ]),
           if (gabim != null && krejt != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('$gabim', style: ts(16, w: 600))),
           Expanded(child: lista),
@@ -276,10 +282,8 @@ class _PaneliState extends State<Paneli> {
     );
   }
 
-  Widget _kerkimi() => TextFormField(
-        key: ValueKey(kerko.isEmpty),
-        initialValue: kerko,
-        autofocus: kerko.isNotEmpty,
+  Widget _kerkimi() => TextField(
+        controller: kerkimi,
         onChanged: (v) => setState(() => kerko = v),
         style: ts(16, w: 600),
         decoration: const InputDecoration(hintText: 'Kërko', prefixIcon: Icon(Icons.search_sharp), isDense: true),

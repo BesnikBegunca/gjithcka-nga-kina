@@ -387,7 +387,8 @@ class _KerkesaReState extends State<KerkesaRe> {
       appBar: AppBar(title: Text(a == null ? 'Kërkesë e re' : 'Porosi')),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Form(
         key: form,
-        child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), children: [
+        // Column e jo ListView: çdo fushë duhet të kontrollohet edhe kur s'shihet në ekran.
+        child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(
             height: 220,
             child: Material(
@@ -437,7 +438,7 @@ class _KerkesaReState extends State<KerkesaRe> {
               _f('city', 'Qyteti', fill: const [AutofillHints.addressCity], v: (s) => minimum(s, 2)),
             ]),
           ),
-        ]),
+        ])),
       ))),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(14, 10, 14, 14),
