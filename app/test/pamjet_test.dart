@@ -108,6 +108,18 @@ void main() {
     expect(klienti.miat.firstWhere((k) => k.nr == 145).status, 'accepted');
   });
 
+  testWidgets('telefoni: gjurmimi me kod', (t) async {
+    await hap(t, tel, const Kreu());
+    await t.tap(find.text('Porositë').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'gk 7kp2 a139');
+    await t.tap(find.byTooltip('Gjeje porosinë'));
+    await t.pumpAndSettle();
+    await foto(t, 'tel-12-gjurmimi');
+    expect(find.text('Solarium horizontal'), findsOneWidget);
+    expect(find.textContaining('€'), findsNothing);
+  });
+
   testWidgets('telefoni: ndjekja', (t) async {
     await hap(t, tel, const Porosia(142));
     await foto(t, 'tel-7-ndjekja');
@@ -155,6 +167,13 @@ void main() {
     await t.tap(find.text('Klientët'));
     await t.pumpAndSettle();
     await foto(t, 'mac-6-klientet');
+    await t.tap(find.textContaining('iPhone 15 Pro'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-11-klienti');
+    await t.tap(find.textContaining('A142'));
+    await t.pumpAndSettle();
+    expect(find.byType(Detajet), findsOneWidget);
+    expect(find.text('GK-7KP2-A142'), findsOneWidget);
     await t.tap(find.text('Cilësimet'));
     await t.pumpAndSettle();
     await foto(t, 'mac-7-cilesimet');

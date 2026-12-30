@@ -79,6 +79,20 @@ void main() {
     expect(Njoftimet.kryesorja([]), null);
   });
 
+  test('kodi gjendet si do që shkruhet', () async {
+    for (final t in ['GK-7KP2-A142', 'gk7kp2a142', '7kp2 a142']) {
+      expect((await klienti.depo.gjurmo(t)).nr, 142);
+    }
+    expect(() => klienti.depo.gjurmo('GK-0000-0000'), throwsA(isA<Gabim>()));
+  });
+
+  test('i njëjti telefon mbetet i njëjti klient', () async {
+    final k = {'title': 'Tavolinë', 'qty': 1, 'biz': false, 'container': false, 'link': '', 'note': '', 'name': 'Klient Prove', 'phone': '044000000', 'city': 'Pejë', 'catalog': ''};
+    final a = await klienti.dergo(k, null), b = await klienti.dergo({...k, 'phone': '049000000'}, null);
+    final l = await klienti.depo.lista();
+    expect(l.firstWhere((x) => x.nr == a).celesiKlientit, l.firstWhere((x) => x.nr == b).celesiKlientit);
+  });
+
   test('numri për WhatsApp', () {
     for (final t in ['+383 46 998 000', '0038346998000', '046 998 000', '+38346998000']) {
       expect(numriWhatsApp(t), '38346998000');

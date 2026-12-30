@@ -205,47 +205,136 @@ class _FormaState extends State<_Forma> {
 }
 
 // ---------- klientët ----------
-class Klientet extends StatelessWidget {
+/// S'ka llogari: një klient është një telefon, me emrin dhe numrin e porosisë së fundit.
+class Klientet extends StatefulWidget {
   const Klientet(this.krejt, {super.key, required this.onHap});
   final List<Kerkesa> krejt;
-  final ValueChanged<String> onHap;
+  final ValueChanged<Kerkesa> onHap;
+  @override
+  State<Klientet> createState() => _KlientetState();
+}
+
+int _porositur(List<Kerkesa> l) => l.where((k) => k.chosen != null && k.status != 'cancelled').fold(0, (a, k) => a + k.total());
+
+class _KlientetState extends State<Klientet> {
+  String q = '';
 
   @override
   Widget build(BuildContext context) {
     final g = <String, List<Kerkesa>>{};
-    for (final k in krejt) {
-      (g[k.phone.replaceAll(RegExp(r'\D'), '')] ??= []).add(k);
+    for (final k in widget.krejt) {
+      (g[k.celesiKlientit] ??= []).add(k); // Lista vjen nga më e reja, prandaj first ka të dhënat e fundit.
     }
-    if (g.isEmpty) return Align(alignment: Alignment.topLeft, child: Text("Klientët dalin këtu kur e dërgojnë kërkesën e parë.", style: ts(17, c: mut)));
-    return ListView(children: [
-      for (final l in g.values)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: Colors.white,
-            child: InkWell(
-              onTap: () => onHap(l.first.phone),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${l.first.name}, ${l.first.city}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(18, w: 750, ls: -.01)),
-                      Text('${l.first.phone}, ${l.any((k) => k.biz) ? 'biznes' : 'shtëpi'}', style: ts(15, c: mut)),
+    final l = g.values.where((x) => x.any((k) => '${k.name} ${k.phone} ${k.city} ${k.pajisja} ${k.kodi}'.toLowerCase().contains(q))).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        onChanged: (v) => setState(() => q = v.trim().toLowerCase()),
+        style: ts(16, w: 600),
+        decoration: const InputDecoration(hintText: 'Emri, telefoni, pajisja ose kodi', prefixIcon: Icon(Icons.search_sharp), isDense: true),
+      ),
+      const SizedBox(height: 14),
+      Expanded(
+        child: l.isEmpty
+            ? Align(alignment: Alignment.topLeft, child: Text(g.isEmpty ? 'Klientët dalin këtu kur e dërgojnë kërkesën e parë.' : "S'u gjet asnjë klient.", style: ts(17, c: mut)))
+            : ListView.builder(
+                itemCount: l.length,
+                itemBuilder: (_, i) {
+                  final x = l[i], k = x.first;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: Colors.white,
+                      child: InkWell(
+                        onTap: () async {
+                          final h = await showDialog<Kerkesa>(context: context, builder: (_) => _Historia(x));
+                          if (h != null) widget.onHap(h);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(children: [
+                            Icon(k.klienti.isEmpty ? Icons.person_outline_sharp : Icons.smartphone_sharp, color: blue),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(k.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(18, w: 750, ls: -.01)),
+                                Text('${k.phone}, ${k.city}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, c: mut)),
+                                Text(k.pajisja.isEmpty ? 'Shtuar nga ekipi' : k.pajisja, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, c: mut)),
+                              ]),
+                            ),
+                            const SizedBox(width: 12),
+                            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                              Text(euro(_porositur(x)), style: ts(20, w: 900, ls: -.02)),
+                              Text(x.length == 1 ? '1 kërkesë' : '${x.length} kërkesa', style: ts(15, c: mut)),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+    ]);
+  }
+}
+
+/// Të dhënat e një klienti dhe krejt porositë e tij.
+class _Historia extends StatelessWidget {
+  const _Historia(this.l);
+  final List<Kerkesa> l;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = l.first;
+    Widget r(String a, String b) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 104, child: Text(a, style: ts(16, c: mut))), Expanded(child: SelectableText(b, style: ts(16, w: 650)))]),
+        );
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 760),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
+          Text(k.name, style: titull(34)),
+          const SizedBox(height: 14),
+          r('Telefoni', k.phone),
+          r('Qyteti', k.city),
+          r('Pajisja', k.pajisja.isEmpty ? 'Shtuar nga ekipi' : k.pajisja),
+          r('Klient nga', dita(l.last.dates['new'])),
+          r('Porositur', euro(_porositur(l))),
+          const SizedBox(height: 18),
+          Text('Porositë', style: ts(22, w: 850, ls: -.02)),
+          const SizedBox(height: 10),
+          for (final x in l)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: off,
+                child: InkWell(
+                  onTap: () => Navigator.pop(context, x),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(children: [
+                      Container(width: 58, height: 58, color: Colors.white, child: Foto(x.photo)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(17, w: 750)),
+                          Text('${x.kodi}, ${dita(x.dates['new'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14.5, c: mut)),
+                          const SizedBox(height: 5),
+                          Gjendja(x.status),
+                        ]),
+                      ),
+                      if (x.offers.isNotEmpty) Text(euro(x.total()), style: ts(18, w: 900, ls: -.02)),
                     ]),
                   ),
-                  const SizedBox(width: 12),
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(euro(l.where((k) => k.chosen != null && k.status != 'cancelled').fold(0, (a, k) => a + k.total())), style: ts(20, w: 900, ls: -.02)),
-                    Text(l.length == 1 ? '1 kërkesë' : '${l.length} kërkesa', style: ts(15, c: mut)),
-                  ]),
-                ]),
+                ),
               ),
             ),
-          ),
-        ),
-      const SizedBox(height: 20),
-    ]);
+          Align(alignment: Alignment.centerRight, child: Link('Mbylle', onTap: () => Navigator.pop(context))),
+        ]),
+      ),
+    );
   }
 }
 

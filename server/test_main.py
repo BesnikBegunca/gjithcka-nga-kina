@@ -86,6 +86,25 @@ def test_fjalekalimi():
     assert f("krejt-i-ri-123", "vetem-per-teste").status_code == 200
 
 
+def test_kodi_dhe_pajisja():
+    main._hits.clear()
+    e = ekip()
+    p = {"pajisja_id": "f" * 32, "pajisja": "iPhone 15 Pro, iOS 26", "emri": "Klient", "mbiemri": "Prove"}
+    a, b = (c.post("/kerkesat", json=K | p).json() for _ in range(2))
+    assert a["kodi"] != b["kodi"] and "klienti" not in a and "pajisja" not in a
+    l = {x["nr"]: x for x in c.get("/ekipi/kerkesat", headers=e).json()}
+    assert l[a["nr"]]["klienti"] == l[b["nr"]]["klienti"] != "" and l[a["nr"]]["pajisja"] == "iPhone 15 Pro, iOS 26"
+    assert "f" * 32 not in str(l)
+    for t in (a["kodi"], a["kodi"].lower(), a["kodi"].replace("-", ""), a["kodi"][3:].replace("-", " ")):
+        g = c.get("/gjurmo/" + t)
+        assert g.json()["nr"] == a["nr"]
+    assert "Prove" not in g.text and "044" not in g.text and "offers" not in g.text
+    assert c.get("/gjurmo/GK-2222-2222").status_code == 404
+    c.delete(f"/kerkesat/{a['nr']}", headers={"X-Token": a["token"]})
+    assert c.get("/gjurmo/" + a["kodi"]).status_code == 404
+    assert [c.get("/gjurmo/ABCD").status_code for _ in range(45)][-1] == 429
+
+
 def test_njoftimet(monkeypatch):
     main._hits.clear()
     dal = []

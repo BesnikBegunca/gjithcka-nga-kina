@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'pajisja.dart';
+
 /// Adresa e serverit: --dart-define=API=https://…
 /// Pa të, aplikacioni punon me të dhëna prove që ruhen vetëm në pajisje.
 const api = String.fromEnvironment('API');
@@ -89,6 +91,12 @@ const dyqaniFillestar = Dyqani([
 /// "+38346998000" → "+383 46 998 000"
 String numri(String t) => RegExp(r'^\+383\d{8}$').hasMatch(t) ? '+383 ${t.substring(4, 6)} ${t.substring(6, 9)} ${t.substring(9)}' : t;
 
+/// "gk 7kp2 a142" → "7KP2A142", që kodi të gjendet si do që shkruhet.
+String kodiPaster(String t) {
+  final s = t.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+  return s.length == 10 && s.startsWith('GK') ? s.substring(2) : s;
+}
+
 class Oferta {
   const Oferta(this.price, {this.city = '', this.supplier = ''});
   Oferta.fromJson(Map<String, dynamic> j) : this(j['price'] as int, city: j['city'] as String? ?? '', supplier: j['supplier'] as String? ?? '');
@@ -118,6 +126,9 @@ class Kerkesa {
         customs = j['customs'] as int? ?? 0,
         chosen = j['chosen'] as int?,
         arrin = j['arrin'] as String? ?? '',
+        kodi = j['kodi'] as String? ?? '',
+        klienti = j['klienti'] as String? ?? '',
+        pajisja = j['pajisja'] as String? ?? '',
         dates = Map<String, String>.from(j['dates'] as Map? ?? {});
 
   static String? url(String? p) => p != null && p.startsWith('/') ? '$api$p' : p;
@@ -127,6 +138,15 @@ class Kerkesa {
 
   /// Data kur pritet malli, "2027-01-30"; bosh kur s'dihet.
   final String arrin;
+
+  /// GK-XXXX-XXXX: me të shihet ku është porosia.
+  final String kodi;
+
+  /// Pajisja nga ka ardhur kërkesa; bosh kur e ka shtuar ekipi.
+  final String klienti, pajisja;
+
+  /// I njëjti telefon = i njëjti klient. Kërkesat pa pajisje bashkohen me numrin e telefonit.
+  String get celesiKlientit => klienti.isNotEmpty ? klienti : 'tel ${phone.replaceAll(RegExp(r'\D'), '')}';
   final bool biz, container;
   final String? photo, depotPhoto;
   final List<Oferta> offers;
@@ -169,6 +189,7 @@ abstract class Depo {
   bool get hyre;
   Future<Map<String, dynamic>> krijo(Map<String, dynamic> k, Uint8List? foto);
   Future<Kerkesa> shiko(int nr, String token);
+  Future<Kerkesa> gjurmo(String kodi);
   Future<Kerkesa> prano(int nr, String token, int i);
   Future<void> fshi(int nr, String token);
   Future<void> hyr(String fjalekalimi);
@@ -237,6 +258,8 @@ class ServerDepo implements Depo {
       await _send('POST', '/kerkesat', body: {...k, 'photo': _b(foto)}) as Map<String, dynamic>;
   @override
   Future<Kerkesa> shiko(int nr, String token) async => _k(await _send('GET', '/kerkesat/$nr', token: token));
+  @override
+  Future<Kerkesa> gjurmo(String kodi) async => _k(await _send('GET', '/gjurmo/${kodiPaster(kodi)}'));
   @override
   Future<Kerkesa> prano(int nr, String token, int i) async => _k(await _send('POST', '/kerkesat/$nr/prano', token: token, body: {'i': i}));
   @override
@@ -311,7 +334,8 @@ class ProveDepo implements Depo {
         'nr': nr, 'status': st, 'title': t, 'qty': q, 'biz': q > 1 || kont, 'container': kont, 'link': '', 'note': '',
         'name': 'Klient prove', 'phone': '044 000 000', 'city': 'Prishtinë', 'photo': foto, 'depot_photo': i >= 5 ? 'assets/foto/kutia.png' : null,
         'offers': [for (final o in of) o.toJson()], 'transport': tr, 'customs': dg, 'chosen': z, 'arrin': i >= 4 && i < 8 ? DateTime.now().add(Duration(days: 45 - d)).toIso8601String().substring(0, 10) : '',
-        'dates': {for (var s = 0; s <= i; s++) if (s != 1 || i == 1) rrjedha[s]: _para((d - s * 3).clamp(0, 99))}, 'token': 'prove', //
+        'dates': {for (var s = 0; s <= i; s++) if (s != 1 || i == 1) rrjedha[s]: _para((d - s * 3).clamp(0, 99))}, 'token': 'prove', 'kodi': 'GK-7KP2-A$nr', //
+        'klienti': nr.isEven ? 'a' : 'b', 'pajisja': nr.isEven ? 'iPhone 15 Pro, iOS 26.1' : 'Samsung SM-S918B, Android 16',
       };
     }
 
@@ -342,7 +366,7 @@ class ProveDepo implements Depo {
     final nr = _all.fold(147, (a, m) => (m['nr'] as int) > a ? m['nr'] as int : a) + 1;
     final art = _dyqani.produktet.where((a) => a.id == k['catalog']).firstOrNull;
     final m = <String, dynamic>{
-      ...k, 'nr': nr, 'token': 'prove', 'status': 'new', 'photo': _d(foto) ?? art?.foto, 'depot_photo': null, 'offers': <dynamic>[], //
+      ...k, 'nr': nr, 'kodi': 'GK-7KP2-A$nr', 'klienti': k['pajisja_id'] ?? '', 'token': 'prove', 'status': 'new', 'photo': _d(foto) ?? art?.foto, 'depot_photo': null, 'offers': <dynamic>[], //
       'transport': 0, 'customs': 0, 'chosen': null, 'dates': <String, String>{'new': DateTime.now().toIso8601String()},
     };
     _all.insert(0, m);
@@ -352,6 +376,9 @@ class ProveDepo implements Depo {
 
   @override
   Future<Kerkesa> shiko(int nr, String token) async => Kerkesa.fromJson(_m(nr));
+  @override
+  Future<Kerkesa> gjurmo(String kodi) async => Kerkesa.fromJson(_all.firstWhere((m) => kodiPaster(m['kodi'] as String? ?? '') == kodiPaster(kodi),
+      orElse: () => throw Gabim('Ky kod nuk ekziston. Kontrollo shkronjat.', 404)));
   @override
   Future<Kerkesa> prano(int nr, String token, int i) async {
     final m = _m(nr);
@@ -494,7 +521,7 @@ class Klienti extends ChangeNotifier {
   }
 
   Future<int> dergo(Map<String, dynamic> k, Uint8List? foto) async {
-    final r = await depo.krijo(k, foto);
+    final r = await depo.krijo({...k, 'pajisja_id': pajisjaId(prefs), 'pajisja': await pajisjaEmri()}, foto);
     await _ruaj([(r['nr'] as int, r['token'] as String), ..._ids]);
     await rifresko();
     return r['nr'] as int;

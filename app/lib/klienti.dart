@@ -320,8 +320,18 @@ class _KerkesaReState extends State<KerkesaRe> {
     'title': TextEditingController(text: widget.artikull?.emri),
     'qty': TextEditingController(text: '1'),
     for (final k in ['link', 'note']) k: TextEditingController(),
-    for (final k in ['name', 'phone', 'city']) k: TextEditingController(text: widget.ekipi ? '' : klienti.prefs.getString('k_$k')),
+    for (final k in ['name', 'mbiemri', 'phone', 'city']) k: TextEditingController(text: widget.ekipi ? '' : _ruajtur(k)),
   };
+  /// Versionet e para e ruanin emrin e plotë në një fushë.
+  static String? _ruajtur(String k) {
+    final p = klienti.prefs, emri = p.getString('k_name') ?? '', i = emri.indexOf(' ');
+    if (p.getString('k_mbiemri') == null && i > 0) {
+      if (k == 'name') return emri.substring(0, i);
+      if (k == 'mbiemri') return emri.substring(i + 1);
+    }
+    return p.getString('k_$k');
+  }
+
   late bool biz = !widget.ekipi && (klienti.prefs.getBool('k_biz') ?? false);
   bool kontejner = false, busy = false;
 
@@ -359,14 +369,14 @@ class _KerkesaReState extends State<KerkesaRe> {
     FocusScope.of(context).unfocus();
     setState(() => busy = true);
     final v = {for (final e in c.entries) e.key: e.value.text.trim()};
-    final k = {...v, 'qty': int.parse(v['qty']!), 'biz': biz, 'container': kontejner, 'catalog': widget.artikull?.id ?? ''};
+    final k = {...v, 'name': '${v['name']} ${v['mbiemri']}'.trim(), 'emri': v['name'], 'qty': int.parse(v['qty']!), 'biz': biz, 'container': kontejner, 'catalog': widget.artikull?.id ?? ''};
     try {
       if (widget.ekipi) {
         final n = await klienti.depo.krijoNgaEkipi(k, foto);
         if (mounted) Navigator.pop(context, n);
         return;
       }
-      for (final k in ['name', 'phone', 'city']) {
+      for (final k in ['name', 'mbiemri', 'phone', 'city']) {
         await klienti.prefs.setString('k_$k', v[k]!);
       }
       await klienti.prefs.setBool('k_biz', biz);
@@ -456,7 +466,8 @@ class _KerkesaReState extends State<KerkesaRe> {
           const SizedBox(height: 10),
           AutofillGroup(
             child: Column(children: [
-              _f('name', 'Emri', t: TextInputType.name, fill: const [AutofillHints.name], v: (s) => minimum(s, 2)),
+              _f('name', 'Emri', t: TextInputType.name, fill: const [AutofillHints.givenName], v: (s) => minimum(s, 2)),
+              _f('mbiemri', 'Mbiemri', t: TextInputType.name, fill: const [AutofillHints.familyName], v: (s) => widget.ekipi ? null : minimum(s, 2)),
               _f('phone', 'Telefoni', t: TextInputType.phone, fill: const [AutofillHints.telephoneNumber], v: (s) => s.replaceAll(RegExp(r'\D'), '').length < 6 ? 'Shkruaj numrin e telefonit.' : null),
               _f('city', 'Qyteti', fill: const [AutofillHints.addressCity], v: (s) => minimum(s, 2)),
             ]),
@@ -484,6 +495,8 @@ class Porosite extends StatelessWidget {
       onRefresh: klienti.rifresko,
       child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
         Text('Porositë', style: titull(44)),
+        const SizedBox(height: 16),
+        const GjurmoMeKod(),
         const SizedBox(height: 16),
         if (klienti.gabim != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('${klienti.gabim}', style: ts(16, w: 600))),
         if (l.isEmpty)
@@ -564,11 +577,12 @@ class _PorosiaState extends State<Porosia> {
               color: blue,
               onRefresh: klienti.rifresko,
               child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
-                if (ndjekje) ...[const Etiketa(), if (k.dite != null) _dite(k), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
+                if (ndjekje) ...[const Etiketa(), if (k.dite != null) DitetDeri(k), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
                 if (!ndjekje) Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
                 const SizedBox(height: 12),
                 Text(k.title, style: ts(23, w: 850, ls: -.02, h: 1.15)),
                 Text('${k.sasia}, ${k.container ? 'kontejner' : 'pako'}', style: ts(16, c: mut)),
+                if (k.kodi.isNotEmpty) KodiPorosise(k.kodi),
                 const SizedBox(height: 14),
                 if (k.status == 'new' || k.status == 'searching')
                   _kuti(k.status == 'new' ? 'E morëm kërkesën' : 'Po e kërkojmë', 'I krahasojmë çmimet te disa furnitorë në Kinë dhe ta kthejmë ofertën këtu.'),
@@ -610,16 +624,6 @@ class _PorosiaState extends State<Porosia> {
                   ),
           );
         },
-      );
-
-  Widget _dite(Kerkesa k) => Container(
-        color: blue,
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(k.dite == 1 ? '1 ditë' : '${k.dite} ditë', style: titull(40, c: lime)),
-          const SizedBox(width: 12),
-          Expanded(child: Text('deri në Kosovë, rreth ${dita(k.arrin)}', style: ts(16, w: 600, c: Colors.white))),
-        ]),
       );
 
   Widget _kuti(String t, String b) => Container(
@@ -684,7 +688,10 @@ class _PorosiaState extends State<Porosia> {
     ]);
   }
 
-  Widget _depo(Kerkesa k) => Container(
+  Widget _depo(Kerkesa k) => fotoNgaDepoja(k);
+}
+
+Widget fotoNgaDepoja(Kerkesa k) => Container(
         color: Colors.white,
         constraints: const BoxConstraints(minHeight: 116),
         child: Row(children: [
@@ -696,6 +703,141 @@ class _PorosiaState extends State<Porosia> {
           ])),
         ]),
       );
+
+class DitetDeri extends StatelessWidget {
+  const DitetDeri(this.k, {super.key});
+  final Kerkesa k;
+  @override
+  Widget build(BuildContext context) => Container(
+        color: blue,
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(k.dite == 1 ? '1 ditë' : '${k.dite} ditë', style: titull(40, c: lime)),
+          const SizedBox(width: 12),
+          Expanded(child: Text('deri në Kosovë, rreth ${dita(k.arrin)}', style: ts(16, w: 600, c: Colors.white))),
+        ]),
+      );
+}
+
+/// Kodi i porosisë me kopjim. Kush e ka, sheh ku është malli.
+class KodiPorosise extends StatelessWidget {
+  const KodiPorosise(this.kodi, {super.key, this.bg = Colors.white});
+  final String kodi;
+  final Color bg;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Material(
+          color: bg,
+          child: InkWell(
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: kodi));
+              if (context.mounted) njofto(context, 'Kodi $kodi u kopjua.');
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Kodi i porosisë', style: ts(14, c: mut)),
+                    Text(kodi, style: ts(22, w: 850, h: 1.2, ls: .02)),
+                  ]),
+                ),
+                const Icon(Icons.copy_sharp, color: blue, semanticLabel: 'Kopjo kodin'),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Fusha ku shkruhet kodi; punon edhe për porositë e bëra nga një telefon tjetër.
+class GjurmoMeKod extends StatefulWidget {
+  const GjurmoMeKod({super.key});
+  @override
+  State<GjurmoMeKod> createState() => _GjurmoMeKodState();
+}
+
+class _GjurmoMeKodState extends State<GjurmoMeKod> {
+  final c = TextEditingController();
+  bool busy = false;
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _gjej() async {
+    if (busy) return;
+    if (kodiPaster(c.text).length != 8) return njofto(context, 'Shkruaj kodin si GK-7KP2-A142.');
+    FocusScope.of(context).unfocus();
+    setState(() => busy = true);
+    try {
+      final k = await klienti.depo.gjurmo(c.text);
+      if (mounted) shko(context, Gjurmimi(k));
+    } on Gabim catch (e) {
+      if (mounted) njofto(context, e);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: c,
+        textCapitalization: TextCapitalization.characters,
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _gjej(),
+        style: ts(18, w: 750, ls: .02),
+        decoration: InputDecoration(
+          labelText: 'Ku është porosia? Shkruaj kodin',
+          hintText: 'GK-',
+          suffixIcon: busy
+              ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 3, color: blue)))
+              : IconButton(tooltip: 'Gjeje porosinë', onPressed: _gjej, icon: const Icon(Icons.search_sharp, color: blue)),
+        ),
+      );
+}
+
+/// Çka sheh kushdo me kod: produktin dhe vendin, pa emra dhe pa çmime.
+class Gjurmimi extends StatelessWidget {
+  const Gjurmimi(this.k, {super.key});
+  final Kerkesa k;
+  @override
+  Widget build(BuildContext context) {
+    final rruges = hapat.contains(k.status);
+    return Scaffold(
+      appBar: AppBar(title: Text('Porosia ${k.nr}')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
+            if (rruges) ...[const Etiketa(), if (k.dite != null) DitetDeri(k), Ndjekja(k), if (k.depotPhoto != null) fotoNgaDepoja(k)] else ...[
+              Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
+              Container(
+                color: blue,
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                    switch (k.status) {
+                      'cancelled' => 'Kërkesa u anulua',
+                      'accepted' => 'Oferta u pranua, pritet pagesa',
+                      'offered' => 'Oferta është gati',
+                      _ => 'Po e kërkojmë produktin',
+                    },
+                    style: titull(30, c: lime)),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Text(k.title, style: ts(23, w: 850, ls: -.02, h: 1.15)),
+            Text('${k.sasia}, ${k.container ? 'kontejner' : 'pako'}', style: ts(16, c: mut)),
+            KodiPorosise(k.kodi),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class Ndjekja extends StatelessWidget {

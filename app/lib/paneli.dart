@@ -175,7 +175,7 @@ class _PaneliState extends State<Paneli> {
     final w = MediaQuery.sizeOf(context).width, gjere = w >= 1000;
     final q = kerko.toLowerCase();
     final l = (krejt ?? [])
-        .where((k) => q.isNotEmpty ? '${k.nr} ${k.title} ${k.name} ${k.phone} ${k.city}'.toLowerCase().contains(q) : _pjeset[pjesa].$3.contains(k.status))
+        .where((k) => q.isNotEmpty ? _perputhet(k, q) : _pjeset[pjesa].$3.contains(k.status))
         .toList();
     final k = krejt?.where((x) => x.nr == hapur).firstOrNull;
     final lista = krejt == null
@@ -187,17 +187,17 @@ class _PaneliState extends State<Paneli> {
     final titulli = Text(_pjeset[pjesa].$1, style: titull(gjere ? 40 : 34));
     final koka = Row(children: [
       Expanded(child: titulli),
-      if (gjere) SizedBox(width: 210, child: _kerkimi()),
+      if (gjere) SizedBox(width: 240, child: _kerkimi()),
       IconButton(tooltip: 'Rifresko', onPressed: _merr, icon: const Icon(Icons.refresh_sharp)),
       const SizedBox(width: 4),
       SizedBox(width: gjere ? 172 : 176, child: Buton('Kërkesë e re', h: 48, bg: ink, fg: Colors.white, icon: Icons.add_sharp, onTap: _reja)),
     ]);
     final mesi = switch (pjesa) {
       3 => const Produktet(),
-      4 => Klientet(krejt ?? [], onHap: (tel) => setState(() {
-            kerko = kerkimi.text = tel;
-            pjesa = 0;
-          })),
+      4 => Klientet(krejt ?? [], onHap: (k) {
+          setState(() => pjesa = _pjeset.indexWhere((p) => p.$3.contains(k.status)));
+          _hap(k, gjere);
+        }),
       5 => Cilesimet(onDil: _dil),
       _ => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           koka,
@@ -296,11 +296,17 @@ class _PaneliState extends State<Paneli> {
     );
   }
 
+  /// Kërkon te numri, kodi (me ose pa viza), produkti dhe klienti.
+  static bool _perputhet(Kerkesa k, String q) {
+    final kod = kodiPaster(q);
+    return '${k.nr} ${k.title} ${k.name} ${k.phone} ${k.city} ${k.kodi} ${k.pajisja}'.toLowerCase().contains(q) || kod.length >= 4 && kodiPaster(k.kodi).contains(kod);
+  }
+
   Widget _kerkimi() => TextField(
         controller: kerkimi,
         onChanged: (v) => setState(() => kerko = v),
         style: ts(16, w: 600),
-        decoration: const InputDecoration(hintText: 'Kërko', prefixIcon: Icon(Icons.search_sharp), isDense: true),
+        decoration: const InputDecoration(hintText: 'Kodi, emri, telefoni', prefixIcon: Icon(Icons.search_sharp), isDense: true),
       );
 
   Widget _shifrat() {
@@ -372,7 +378,7 @@ class _Rreshti extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(17.5, w: 750, ls: -.01)),
-                    Text('Nr. ${k.nr}, ${k.sasia}${k.container ? ', kontejner' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, c: on ? ink : mut)),
+                    Text('Nr. ${k.nr}, ${k.sasia}${k.container ? ', kontejner' : ''}, ${k.kodi}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, c: on ? ink : mut)),
                     if (ngushte) Padding(padding: const EdgeInsets.only(top: 5), child: Gjendja(k.status)),
                   ]),
                 ),
@@ -510,11 +516,13 @@ class _DetajetState extends State<Detajet> {
       Text(k.title, style: titull(30)),
       const SizedBox(height: 10),
       Align(alignment: Alignment.centerLeft, child: Gjendja(k.status)),
+      if (k.kodi.isNotEmpty) KodiPorosise(k.kodi, bg: off),
       const SizedBox(height: 12),
       _rr('Sasia', '${k.sasia}, ${k.container ? 'kontejner' : 'pako'}'),
       _rr('Klienti', '${k.name}, ${k.biz ? 'biznes' : 'shtëpi'}'),
       _rr('Telefoni', k.phone),
       _rr('Qyteti', k.city),
+      _rr('Pajisja', k.pajisja.isEmpty ? 'Shtuar nga ekipi' : k.pajisja),
       if (k.note.isNotEmpty) _rr('Shënimi', k.note),
       if (k.link.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Link('Hap linkun e produktit', onTap: () => hapLink(context, k.link))),
       const SizedBox(height: 10),

@@ -80,6 +80,28 @@ def nise():
 
 nise()
 njoftimet = Njoftimet(db, lock)
+
+# ---------- kodi i porosisë ----------
+SHKRONJAT = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # pa 0/O dhe 1/I, që të mos ngatërrohen
+db.execute("CREATE TABLE IF NOT EXISTS kodi(kodi TEXT PRIMARY KEY, nr INTEGER NOT NULL UNIQUE)")
+
+
+def kod_i_ri(nr: int) -> str:
+    """GK-XXXX-XXXX: i rastit, prandaj nuk qëllohet duke provuar."""
+    while True:
+        k = "".join(secrets.choice(SHKRONJAT) for _ in range(8))
+        if db.execute("INSERT OR IGNORE INTO kodi VALUES(?,?)", (k, nr)).rowcount:
+            return f"GK-{k[:4]}-{k[4:]}"
+
+
+def kod_paster(t: str) -> str:
+    t = re.sub(r"[^A-Z0-9]", "", t.upper())
+    return t[2:] if len(t) == 10 and t.startswith("GK") else t
+
+
+for _r in db.execute("SELECT nr, data FROM req WHERE nr NOT IN (SELECT nr FROM kodi)").fetchall():
+    db.execute("UPDATE req SET data=? WHERE nr=?", (json.dumps(json.loads(_r["data"]) | {"kodi": kod_i_ri(_r["nr"])}, ensure_ascii=False), _r["nr"]))
+db.commit()
 njoftimet.nis()
 
 app = FastAPI(title="Gjithçka nga Kina", docs_url=None, redoc_url=None, openapi_url=None)
@@ -152,7 +174,8 @@ def pamja(nr: int, status: str, d: dict, ekipi: bool) -> dict:
     out = {"nr": nr, "status": status, **d}
     if not ekipi:  # Klienti nuk i sheh emrat e furnitorëve, vetëm çmimet.
         out["offers"] = [{"price": o["price"], "city": o.get("city", "")} for o in d["offers"]]
-        out.pop("shenimi_ekipit", None)
+        for k in ("shenimi_ekipit", "klienti", "pajisja"):
+            out.pop(k, None)
     return out
 
 
@@ -195,6 +218,11 @@ class Kerkese(BaseModel):
     city: str = Field(min_length=2, max_length=100)
     photo: str | None = None
     catalog: str = Field("", max_length=40)
+    emri: str = Field("", max_length=60)
+    mbiemri: str = Field("", max_length=60)
+    # S'ka llogari: klienti është pajisja. Numri i saj krijohet në telefon dhe ruhet vetëm i koduar.
+    pajisja_id: str = Field("", max_length=100)
+    pajisja: str = Field("", max_length=100)
 
 
 def foto_produkti(pid: str) -> str | None:
@@ -220,12 +248,16 @@ def krijo(k: Kerkese, request: Request):
 def shto(k: Kerkese, e: bool) -> dict:
     if k.link and not re.match(r"https?://", k.link):
         raise HTTPException(422, "Linku duhet të fillojë me https://")
-    d = k.model_dump(exclude={"photo"})
+    d = k.model_dump(exclude={"photo", "pajisja_id"})
+    d["klienti"] = h("pajisja|" + k.pajisja_id)[:20] if len(k.pajisja_id) >= 16 and not e else ""
+    if e:
+        d["pajisja"] = ""
     d |= {"photo": ruaj_foto(k.photo) or foto_produkti(k.catalog), "shenimi_ekipit": "", "depot_photo": None, "offers": [], "transport": 0, "customs": 0, "chosen": None, "arrin": "", "dates": {"new": tani()}}
     token = secrets.token_urlsafe(24)
     with lock:
         cur = db.execute("INSERT INTO req(token,status,data) VALUES(?,?,?)", (h(token), "new", json.dumps(d, ensure_ascii=False)))
-        db.commit()
+        d["kodi"] = kod_i_ri(cur.lastrowid)
+        shkruaj(cur.lastrowid, "new", d)
     if not e:
         njoftimet.ekipit(cil("sesioni"), f"Kërkesë e re nga {k.name}", f"{k.title}, {k.qty} copë, {k.city}", cur.lastrowid)
     return {"token": token, **pamja(cur.lastrowid, "new", d, e)}
@@ -264,8 +296,20 @@ def fshi(nr: int, x_token: str = Header("")):
             raise HTTPException(409, "Porosia është në rrugë. Na telefono për ta ndryshuar.")
         fshi_foto(d["photo"]); fshi_foto(d["depot_photo"])
         njoftimet.fshi_kerkesen(nr)
+        db.execute("DELETE FROM kodi WHERE nr=?", (nr,))
         db.execute("DELETE FROM req WHERE nr=?", (nr,)); db.commit()
     return {"ok": True}
+
+
+@app.get("/gjurmo/{kodi}")
+def gjurmo(kodi: str, request: Request):
+    """Me kod sheh kushdo ku është malli, por jo kush e ka porositur dhe sa ka paguar."""
+    kufizo(request, "gjurmo", 40, 600)
+    r = db.execute("SELECT req.* FROM req JOIN kodi ON kodi.nr=req.nr WHERE kodi.kodi=?", (kod_paster(kodi),)).fetchone()
+    if not r:
+        raise HTTPException(404, "Ky kod nuk ekziston. Kontrollo shkronjat.")
+    d = json.loads(r["data"])
+    return {"nr": r["nr"], "status": r["status"], **{k: d.get(k) for k in ("kodi", "title", "qty", "container", "photo", "depot_photo", "dates", "arrin")}}
 
 
 @app.get("/foto/{name}")
@@ -398,6 +442,7 @@ def fshi_nga_ekipi(nr: int):
             raise HTTPException(409, "Anuloje ose dorëzoje së pari, pastaj fshihet.")
         fshi_foto(d["photo"]); fshi_foto(d["depot_photo"])
         njoftimet.fshi_kerkesen(nr)
+        db.execute("DELETE FROM kodi WHERE nr=?", (nr,))
         db.execute("DELETE FROM req WHERE nr=?", (nr,)); db.commit()
     return {"ok": True}
 
@@ -569,6 +614,7 @@ def health():
 def privatesia():
     return """<!doctype html><html lang=sq><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Privatësia, Gjithçka nga Kina</title>
 <body style="font:17px/1.6 system-ui;max-width:640px;margin:40px auto;padding:0 20px"><h1>Privatësia</h1>
-<p>Ruajmë vetëm çka na duhet për porosinë: emrin, telefonin, qytetin, foton dhe përshkrimin e produktit. Nuk ka llogari, reklama ose gjurmim.</p>
+<p>Ruajmë vetëm çka na duhet për porosinë: emrin, telefonin, qytetin, modelin e telefonit, foton dhe përshkrimin e produktit. Pajisja merr një numër të rastit që ta njohim si të njëjtin klient. Nuk ka llogari, reklama ose gjurmim.</p>
+<p>Kush e ka kodin e porosisë sheh vetëm produktin dhe ku ndodhet, jo të dhënat tuaja.</p>
 <p>Të dhënat i sheh vetëm ekipi i Gjithçka nga Kina dhe nuk shiten.</p>
 <p>Kërkesën e fshin vetë në aplikacion, te ekrani i porosisë. Gjatë transportit fshihet pasi të mbërrijë malli. Për pyetje: +383 46 998 000.</p>"""
