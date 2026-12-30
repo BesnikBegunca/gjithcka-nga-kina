@@ -87,6 +87,42 @@ void main() {
     expect(find.text('Tavolinë druri'), findsOneWidget);
   });
 
+  testWidgets('telefoni: tastiera mbyllet', (t) async {
+    await hap(t, tel, const Kreu());
+    await t.tap(find.byTooltip('Kërkesë e re'));
+    await t.pumpAndSettle();
+    final dpr = t.view.devicePixelRatio;
+    bool hapur() => t.testTextInput.isVisible;
+    Future<void> shkruaj() async {
+      await t.showKeyboard(find.byKey(const ValueKey('qty')));
+      t.view.viewInsets = FakeViewPadding(bottom: 320 * dpr);
+      await t.pumpAndSettle();
+      expect(hapur(), isTrue);
+    }
+
+    addTearDown(t.view.resetViewInsets);
+    await shkruaj();
+    await foto(t, 'tel-17-tastiera');
+    await t.tap(find.text('Mbylle'));
+    await t.pumpAndSettle();
+    expect(hapur(), isFalse);
+
+    // Me prekje në vend bosh.
+    await shkruaj();
+    await t.tap(find.text('Kërkesë e re').last);
+    await t.pumpAndSettle();
+    expect(hapur(), isFalse);
+
+    // Me rrëshqitje.
+    await shkruaj();
+    await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -60));
+    await t.pumpAndSettle();
+    expect(hapur(), isFalse);
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(find.text('Mbylle'), findsNothing);
+  });
+
   testWidgets('telefoni: WhatsApp hapet me numrin e tyre', (t) async {
     final hapur = <String>[];
     const k = MethodChannel('plugins.flutter.io/url_launcher');

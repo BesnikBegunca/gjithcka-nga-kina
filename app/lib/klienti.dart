@@ -414,7 +414,7 @@ class _KerkesaReState extends State<KerkesaRe> {
           minLines: lines,
           maxLines: lines == 1 ? 1 : 5,
           autofillHints: fill,
-          textInputAction: lines == 1 ? TextInputAction.next : null,
+          textInputAction: lines > 1 ? null : k == 'city' ? TextInputAction.done : TextInputAction.next,
           inputFormatters: k == 'qty' ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)] : null,
           style: ts(18, w: 650),
           decoration: InputDecoration(labelText: l, hintText: hint, prefixIcon: Icon(_ikonat[k], color: blue)),
@@ -431,7 +431,7 @@ class _KerkesaReState extends State<KerkesaRe> {
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Form(
         key: form,
         // Column e jo ListView: çdo fushë duhet të kontrollohet edhe kur s'shihet në ekran.
-        child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child: SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(
             height: 220,
             child: Material(
@@ -503,7 +503,7 @@ class Porosite extends StatelessWidget {
     return RefreshIndicator(
       color: blue,
       onRefresh: klienti.rifresko,
-      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
+      child: ListView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
         Text('Porositë', style: titull(44)),
         const SizedBox(height: 16),
         const GjurmoMeKod(),
