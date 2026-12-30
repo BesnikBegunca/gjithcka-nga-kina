@@ -106,11 +106,9 @@ void main() {
     await t.pumpAndSettle();
     await foto(t, 'mac-1-kerkesat');
     final fushat = find.descendant(of: find.byType(Detajet), matching: find.byType(TextField));
-    await t.enterText(fushat.at(0), 'Fabrika 1');
-    await t.enterText(fushat.at(1), 'Foshan');
-    await t.enterText(fushat.at(2), '118');
-    await t.enterText(fushat.at(3), '42');
-    await t.enterText(fushat.at(4), '33');
+    for (final (i, x) in ['Do të thirret nesër', 'Fabrika 1', 'Foshan', '118', '42', '33'].indexed) {
+      await t.enterText(fushat.at(i), x);
+    }
     await t.pumpAndSettle();
     await t.drag(find.descendant(of: find.byType(Detajet), matching: find.byType(ListView)), const Offset(0, -700));
     await t.pumpAndSettle();
@@ -126,6 +124,53 @@ void main() {
     await foto(t, 'mac-3-dergesat');
   });
 
+  testWidgets('kompjuteri: menaxhimi', (t) async {
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Produktet'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-4-produktet');
+    await t.tap(find.text('Projektor'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-5-produkti');
+    await t.enterText(find.byType(TextField).at(1), '89,50');
+    await t.tap(find.text('Ruaj'));
+    await t.pumpAndSettle();
+    expect(find.text('89,50 €'), findsOneWidget);
+    expect(klienti.dyqani.produktet.last.cmimi, 8950);
+    await t.tap(find.text('Klientët'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-6-klientet');
+    await t.tap(find.text('Cilësimet'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-7-cilesimet');
+  });
+
+  testWidgets('kompjuteri: ekipi shton kërkesë dhe e shënon të pranuar', (t) async {
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Kërkesë e re'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-8-kerkese-e-re');
+    await t.enterText(find.byKey(const ValueKey('title')), 'Rafte metalike');
+    for (final (k, x) in [('name', 'Klient DM'), ('phone', '044111222'), ('city', 'Pejë')]) {
+      await t.ensureVisible(find.byKey(ValueKey(k), skipOffstage: false));
+      await t.enterText(find.byKey(ValueKey(k)), x);
+    }
+    await t.tap(find.text('Ruaje kërkesën'));
+    await t.pumpAndSettle();
+    expect(find.text('Rafte metalike'), findsWidgets);
+    await t.tap(find.textContaining('Nr. 145'));
+    await t.pumpAndSettle();
+    await t.drag(find.descendant(of: find.byType(Detajet), matching: find.byType(ListView)), const Offset(0, -1200));
+    await t.pumpAndSettle();
+    await t.tap(find.text('C, 193 €'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Po, u pranua'));
+    await t.pumpAndSettle();
+    expect((await klienti.depo.lista()).firstWhere((k) => k.nr == 145).chosen, 2);
+  });
+
   testWidgets('kompjuteri: ekrani i hyrjes', (t) async {
     await klienti.depo.dil();
     await hap(t, mac, const Ekipi());
@@ -139,6 +184,11 @@ void main() {
     await t.tap(find.textContaining('Nr. 146'));
     await t.pumpAndSettle();
     await foto(t, 'tel-10-paneli-detajet');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Produktet'));
+    await t.pumpAndSettle();
+    await foto(t, 'tel-11-paneli-produktet');
   });
 
   testWidgets('shkronjat e mëdha nuk e prishin ekranin', (t) async {

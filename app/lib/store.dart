@@ -8,8 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Adresa e serverit: --dart-define=API=https://…
 /// Pa të, aplikacioni punon me të dhëna prove që ruhen vetëm në pajisje.
 const api = String.fromEnvironment('API');
-const telefoni = '+38346998000';
-const instagram = 'https://www.instagram.com/gjithckangakina/';
 
 const rrjedha = ['new', 'searching', 'offered', 'accepted', 'paid', 'depot', 'transit', 'customs', 'delivered'];
 
@@ -56,18 +54,40 @@ String dita(String? iso) {
 }
 
 class Artikull {
-  const Artikull(this.id, this.emri, this.foto, this.cmimi, {this.shenim = ''});
+  const Artikull(this.id, this.emri, this.foto, this.cmimi, {this.shenim = '', this.aktiv = true});
+  Artikull.fromJson(Map<String, dynamic> j)
+      : id = '${j['id']}',
+        emri = j['emri'] as String,
+        foto = Kerkesa.url(j['foto'] as String?) ?? '',
+        cmimi = j['cmimi'] as int?,
+        shenim = j['shenim'] as String? ?? '',
+        aktiv = j['aktiv'] != false;
   final String id, emri, foto, shenim;
   final int? cmimi;
+  final bool aktiv;
+  Map<String, dynamic> toJson() => {'id': id, 'emri': emri, 'foto': foto, 'cmimi': cmimi, 'shenim': shenim, 'aktiv': aktiv};
 }
 
-const katalogu = [
-  Artikull('dent', 'Set dentar R4', 'assets/foto/dent.jpg', 290000, shenim: 'Vjen i zhdoganuar'),
-  Artikull('solh', 'Solarium horizontal', 'assets/foto/solh.jpg', 430000, shenim: 'Me doganë të paguar'),
-  Artikull('solv', 'Solarium vertikal', 'assets/foto/solv.jpg', 640000, shenim: 'Me doganë të paguar'),
-  Artikull('tread', 'Shirit për ecje', 'assets/foto/tread.jpg', null),
-  Artikull('proj', 'Projektor', 'assets/foto/proj.jpg', null),
-];
+/// Produktet, telefoni dhe Instagrami që i sheh klienti. I ndryshon ekipi te paneli.
+class Dyqani {
+  const Dyqani(this.produktet, {this.telefoni = '+38346998000', this.instagram = 'gjithckangakina'});
+  Dyqani.fromJson(Map<String, dynamic> j)
+      : this([for (final p in j['produktet'] as List) Artikull.fromJson(Map<String, dynamic>.from(p as Map))], telefoni: j['telefoni'] as String, instagram: j['instagram'] as String);
+  final List<Artikull> produktet;
+  final String telefoni, instagram;
+  Map<String, dynamic> toJson() => {'produktet': [for (final p in produktet) p.toJson()], 'telefoni': telefoni, 'instagram': instagram};
+}
+
+const dyqaniFillestar = Dyqani([
+  Artikull('1', 'Set dentar R4', 'assets/foto/dent.jpg', 290000, shenim: 'Vjen i zhdoganuar'),
+  Artikull('2', 'Solarium horizontal', 'assets/foto/solh.jpg', 430000, shenim: 'Me doganë të paguar'),
+  Artikull('3', 'Solarium vertikal', 'assets/foto/solv.jpg', 640000, shenim: 'Me doganë të paguar'),
+  Artikull('4', 'Shirit për ecje', 'assets/foto/tread.jpg', null),
+  Artikull('5', 'Projektor', 'assets/foto/proj.jpg', null),
+]);
+
+/// "+38346998000" → "+383 46 998 000"
+String numri(String t) => RegExp(r'^\+383\d{8}$').hasMatch(t) ? '+383 ${t.substring(4, 6)} ${t.substring(6, 9)} ${t.substring(9)}' : t;
 
 class Oferta {
   const Oferta(this.price, {this.city = '', this.supplier = ''});
@@ -90,18 +110,19 @@ class Kerkesa {
         name = j['name'] as String? ?? '',
         phone = j['phone'] as String? ?? '',
         city = j['city'] as String? ?? '',
-        photo = _url(j['photo'] as String?) ?? katalogu.where((a) => a.id == j['catalog']).firstOrNull?.foto,
-        depotPhoto = _url(j['depot_photo'] as String?),
+        photo = url(j['photo'] as String?),
+        shenimi = j['shenimi_ekipit'] as String? ?? '',
+        depotPhoto = url(j['depot_photo'] as String?),
         offers = [for (final o in j['offers'] as List? ?? []) Oferta.fromJson(Map<String, dynamic>.from(o as Map))],
         transport = j['transport'] as int? ?? 0,
         customs = j['customs'] as int? ?? 0,
         chosen = j['chosen'] as int?,
         dates = Map<String, String>.from(j['dates'] as Map? ?? {});
 
-  static String? _url(String? p) => p != null && p.startsWith('/') ? '$api$p' : p;
+  static String? url(String? p) => p != null && p.startsWith('/') ? '$api$p' : p;
 
   final int nr, qty, transport, customs;
-  final String status, title, link, note, name, phone, city;
+  final String status, title, link, note, name, phone, city, shenimi;
   final bool biz, container;
   final String? photo, depotPhoto;
   final List<Oferta> offers;
@@ -142,6 +163,17 @@ abstract class Depo {
   Future<List<Kerkesa>> lista();
   Future<Kerkesa> dergoOferte(int nr, List<Oferta> offers, int transport, int customs);
   Future<Kerkesa> gjendja(int nr, String status, {Uint8List? foto});
+
+  Future<Dyqani> dyqani();
+  Future<List<Artikull>> produktet();
+  Future<void> ruajProduktin(Artikull a, {Uint8List? foto});
+  Future<void> fshiProduktin(String id);
+  Future<void> ruajKontaktin(String telefoni, String instagram);
+  Future<void> ndrroFjalekalimin(String vjetri, String riu);
+  Future<Kerkesa> krijoNgaEkipi(Map<String, dynamic> k, Uint8List? foto);
+  Future<Kerkesa> pranoNgaEkipi(int nr, int i);
+  Future<void> fshiNgaEkipi(int nr);
+  Future<Kerkesa> shenimi(int nr, String text);
 }
 
 class ServerDepo implements Depo {
@@ -207,16 +239,44 @@ class ServerDepo implements Depo {
   @override
   Future<Kerkesa> gjendja(int nr, String s, {Uint8List? foto}) async =>
       _k(await _send('PATCH', '/ekipi/kerkesat/$nr', ekipi: true, body: {'status': s, 'depot_photo': _b(foto)}));
+
+  @override
+  Future<Dyqani> dyqani() async => Dyqani.fromJson(await _send('GET', '/dyqani') as Map<String, dynamic>);
+  @override
+  Future<List<Artikull>> produktet() async =>
+      [for (final p in await _send('GET', '/ekipi/produktet', ekipi: true) as List) Artikull.fromJson(p as Map<String, dynamic>)];
+  @override
+  Future<void> ruajProduktin(Artikull a, {Uint8List? foto}) => _send(a.id.isEmpty ? 'POST' : 'PUT', '/ekipi/produktet${a.id.isEmpty ? '' : '/${a.id}'}',
+      ekipi: true, body: {'emri': a.emri, 'cmimi': a.cmimi, 'shenim': a.shenim, 'aktiv': a.aktiv, 'foto_re': _b(foto)});
+  @override
+  Future<void> fshiProduktin(String id) => _send('DELETE', '/ekipi/produktet/$id', ekipi: true);
+  @override
+  Future<void> ruajKontaktin(String t, String i) => _send('PUT', '/ekipi/kontakti', ekipi: true, body: {'telefoni': t, 'instagram': i});
+  @override
+  Future<void> ndrroFjalekalimin(String v, String r) async =>
+      prefs.setString('ekipi', (await _send('POST', '/ekipi/fjalekalimi', ekipi: true, body: {'vjetri': v, 'riu': r}) as Map)['token'] as String);
+  @override
+  Future<Kerkesa> krijoNgaEkipi(Map<String, dynamic> k, Uint8List? foto) async =>
+      _k(await _send('POST', '/ekipi/kerkesat', ekipi: true, body: {...k, 'photo': _b(foto)}));
+  @override
+  Future<Kerkesa> pranoNgaEkipi(int nr, int i) async => _k(await _send('POST', '/ekipi/kerkesat/$nr/prano', ekipi: true, body: {'i': i}));
+  @override
+  Future<void> fshiNgaEkipi(int nr) => _send('DELETE', '/ekipi/kerkesat/$nr', ekipi: true);
+  @override
+  Future<Kerkesa> shenimi(int nr, String t) async => _k(await _send('PUT', '/ekipi/kerkesat/$nr/shenimi', ekipi: true, body: {'text': t}));
 }
 
 /// Të njëjtat rregulla si serveri, por gjithçka rri në këtë pajisje.
 class ProveDepo implements Depo {
   ProveDepo(this.prefs) {
     final s = prefs.getString('prove');
+    final d = prefs.getString('prove_dyqani');
+    _dyqani = d == null ? dyqaniFillestar : Dyqani.fromJson(jsonDecode(d) as Map<String, dynamic>);
     _all = s == null ? _shembujt() : [for (final m in jsonDecode(s) as List) Map<String, dynamic>.from(m as Map)];
   }
   final SharedPreferences prefs;
   late final List<Map<String, dynamic>> _all;
+  late Dyqani _dyqani;
 
   @override
   bool get prove => true;
@@ -261,7 +321,7 @@ class ProveDepo implements Depo {
   @override
   Future<Map<String, dynamic>> krijo(Map<String, dynamic> k, Uint8List? foto) async {
     final nr = _all.fold(147, (a, m) => (m['nr'] as int) > a ? m['nr'] as int : a) + 1;
-    final art = katalogu.where((a) => a.id == k['catalog']).firstOrNull;
+    final art = _dyqani.produktet.where((a) => a.id == k['catalog']).firstOrNull;
     final m = <String, dynamic>{
       ...k, 'nr': nr, 'token': 'prove', 'status': 'new', 'photo': _d(foto) ?? art?.foto, 'depot_photo': null, 'offers': <dynamic>[], //
       'transport': 0, 'customs': 0, 'chosen': null, 'dates': <String, String>{'new': DateTime.now().toIso8601String()},
@@ -312,13 +372,57 @@ class ProveDepo implements Depo {
     if (foto != null) m['depot_photo'] = _d(foto);
     return _vendos(m, s);
   }
+
+  Future<void> _ruajDyqanin(Dyqani d) {
+    _dyqani = d;
+    return prefs.setString('prove_dyqani', jsonEncode(d.toJson()));
+  }
+
+  @override
+  Future<Dyqani> dyqani() async =>
+      Dyqani([for (final p in _dyqani.produktet) if (p.aktiv) p], telefoni: _dyqani.telefoni, instagram: _dyqani.instagram);
+  @override
+  Future<List<Artikull>> produktet() async => _dyqani.produktet;
+  @override
+  Future<void> ruajProduktin(Artikull a, {Uint8List? foto}) {
+    final l = [..._dyqani.produktet], i = l.indexWhere((x) => x.id == a.id);
+    if (i < 0 && foto == null) throw Gabim('Shto një foto të produktit.');
+    final n = Artikull(i < 0 ? '${DateTime.now().microsecondsSinceEpoch}' : a.id, a.emri, _d(foto) ?? l[i].foto, a.cmimi, shenim: a.shenim, aktiv: a.aktiv);
+    i < 0 ? l.add(n) : l[i] = n;
+    return _ruajDyqanin(Dyqani(l, telefoni: _dyqani.telefoni, instagram: _dyqani.instagram));
+  }
+
+  @override
+  Future<void> fshiProduktin(String id) =>
+      _ruajDyqanin(Dyqani([for (final p in _dyqani.produktet) if (p.id != id) p], telefoni: _dyqani.telefoni, instagram: _dyqani.instagram));
+  @override
+  Future<void> ruajKontaktin(String t, String i) => _ruajDyqanin(Dyqani(_dyqani.produktet, telefoni: t, instagram: i));
+  @override
+  Future<void> ndrroFjalekalimin(String v, String r) async => throw Gabim("Versioni prove s'ka fjalëkalim.");
+  @override
+  Future<Kerkesa> krijoNgaEkipi(Map<String, dynamic> k, Uint8List? foto) async => Kerkesa.fromJson(await krijo(k, foto));
+  @override
+  Future<Kerkesa> pranoNgaEkipi(int nr, int i) => prano(nr, '', i);
+  @override
+  Future<void> fshiNgaEkipi(int nr) => fshi(nr, '');
+  @override
+  Future<Kerkesa> shenimi(int nr, String t) async {
+    final m = _m(nr)..['shenimi_ekipit'] = t.trim();
+    await _ruaj();
+    return Kerkesa.fromJson(m);
+  }
 }
 
 /// Gjendja e aplikacionit për klientin: kërkesat e veta dhe të dhënat që mos t'i shkruajë dy herë.
 class Klienti extends ChangeNotifier {
-  Klienti(this.prefs) : depo = api.isEmpty ? ProveDepo(prefs) : ServerDepo(prefs);
+  Klienti(this.prefs) : depo = api.isEmpty ? ProveDepo(prefs) : ServerDepo(prefs) {
+    // Hapet menjëherë me produktet e fundit, edhe pa internet.
+    final s = prefs.getString('dyqani');
+    if (s != null) dyqani = Dyqani.fromJson(jsonDecode(s) as Map<String, dynamic>);
+  }
   final SharedPreferences prefs;
   final Depo depo;
+  Dyqani dyqani = dyqaniFillestar;
   List<Kerkesa> miat = [];
   Object? gabim;
 
@@ -330,6 +434,16 @@ class Klienti extends ChangeNotifier {
   Future<void> _ruaj(List<(int, String)> l) => prefs.setStringList('miat', [for (final x in l) '${x.$1}|${x.$2}']);
 
   int get presin => miat.where((k) => k.status == 'offered').length;
+
+  Future<void> rifreskoDyqanin() async {
+    try {
+      dyqani = await depo.dyqani();
+      await prefs.setString('dyqani', jsonEncode(dyqani.toJson()));
+      notifyListeners();
+    } on Gabim {
+      return; // Mbeten produktet e fundit që i kemi.
+    }
+  }
 
   Future<void> rifresko() async {
     final out = <Kerkesa>[];

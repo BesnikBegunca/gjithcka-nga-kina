@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,8 +11,6 @@ Future<void> main() async {
   klienti = Klienti(await SharedPreferences.getInstance());
   runApp(const Aplikacioni());
 }
-
-bool get desktop => const {TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux}.contains(defaultTargetPlatform);
 
 class Aplikacioni extends StatelessWidget {
   const Aplikacioni({super.key, this.home});

@@ -1,5 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gjithcka/klienti.dart';
 import 'package:gjithcka/store.dart';
+import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -43,5 +47,32 @@ void main() {
     expect(klienti.miat.single.status, 'delivered');
     await klienti.fshi(nr);
     expect(klienti.miat, isEmpty);
+  });
+
+  test('produktet publikohen, fshihen dhe ruhen', () async {
+    final d = klienti.depo;
+    expect(() async => d.ruajProduktin(const Artikull('', 'Pa foto', '', null)), throwsA(isA<Gabim>()));
+    await d.ruajProduktin(const Artikull('', 'Llambë', '', 4500), foto: Uint8List.fromList([1, 2, 3]));
+    await klienti.rifreskoDyqanin();
+    expect(klienti.dyqani.produktet.last.emri, 'Llambë');
+    final a = klienti.dyqani.produktet.last;
+    await d.ruajProduktin(Artikull(a.id, 'Llambë', '', 5000, aktiv: false));
+    await klienti.rifreskoDyqanin();
+    expect(klienti.dyqani.produktet.length, 5);
+    expect((await d.produktet()).last.foto, a.foto);
+    await d.fshiProduktin(a.id);
+    expect((await d.produktet()).length, 5);
+    await d.ruajKontaktin('+38344111222', 'prove');
+    klienti = Klienti(await SharedPreferences.getInstance());
+    await klienti.rifreskoDyqanin();
+    expect(numri(klienti.dyqani.telefoni), '+383 44 111 222');
+  });
+
+  test('fotoja zvogëlohet në JPG', () {
+    final b = zvogelo(img.encodePng(img.Image(width: 3000, height: 1500, numChannels: 4)))!;
+    final i = img.decodeJpg(b)!;
+    expect((i.width, i.height), (1400, 700));
+    expect(i.getPixel(5, 5).r, greaterThan(250));
+    expect(zvogelo(Uint8List.fromList([1, 2, 3, 4])), null);
   });
 }

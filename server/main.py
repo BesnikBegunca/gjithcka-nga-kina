@@ -1,8 +1,9 @@
 """Serveri i Gjithçka nga Kina: kërkesat, ofertat dhe ndjekja e porosive.
 
 Mjedisi:
-  EKIPI_FJALEKALIMI  fjalëkalimi i ekipit (pa të, hyrja e ekipit është e mbyllur)
+  EKIPI_FJALEKALIMI  fjalëkalimi i parë i ekipit, së paku 10 shenja (pastaj ndërrohet në aplikacion)
   SEKRETI            çelës i gjatë i rastit për nënshkrimin e hyrjeve
+  RIVENDOS=1         nëse harrohet fjalëkalimi: në ndezje kthehet prapë EKIPI_FJALEKALIMI (hiqe pastaj)
   DATA               dosja e databazës dhe e fotove (në Railway: volumi, p.sh. /data)
 """
 import base64, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time
@@ -15,7 +16,6 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 DATA = Path(os.environ.get("DATA", "./data"))
-SEKRETI = os.environ.get("SEKRETI") or secrets.token_hex(32)
 FOTO = DATA / "foto"
 FOTO.mkdir(parents=True, exist_ok=True)
 
@@ -28,8 +28,55 @@ db.execute("PRAGMA journal_mode=WAL")
 db.execute("CREATE TABLE IF NOT EXISTS req(nr INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
 if not db.execute("SELECT 1 FROM sqlite_sequence WHERE name='req'").fetchone():
     db.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('req',1000)")
+db.execute("CREATE TABLE IF NOT EXISTS produkt(id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")
+db.execute("CREATE TABLE IF NOT EXISTS cilesim(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
 db.commit()
 lock = threading.RLock()
+
+
+# ---------- cilësimet ----------
+def cil(k: str, d: str = "") -> str:
+    r = db.execute("SELECT v FROM cilesim WHERE k=?", (k,)).fetchone()
+    return r["v"] if r else d
+
+
+def vendos(k: str, v: str):
+    db.execute("INSERT INTO cilesim(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+
+def fj_hash(p: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    return salt + ":" + hashlib.scrypt(p.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
+
+
+def fj_sakte(p: str) -> bool:
+    v = cil("fjalekalimi")
+    return bool(v) and hmac.compare_digest(fj_hash(p, v.split(":")[0]), v)
+
+
+def nise():
+    """Ndezja e parë: fjalëkalimi, çelësi dhe produktet që i kanë sot në Instagram."""
+    fj = os.environ.get("EKIPI_FJALEKALIMI", "")
+    if len(fj) >= 10 and (not cil("fjalekalimi") or os.environ.get("RIVENDOS") == "1"):
+        vendos("fjalekalimi", fj_hash(fj))
+        vendos("sesioni", secrets.token_hex(8))
+    if not cil("sekreti"):
+        vendos("sekreti", os.environ.get("SEKRETI") or secrets.token_hex(32))
+    if not cil("produktet_u_vendosen"):
+        for foto, emri, cmimi, shenim in [
+            ("dent", "Set dentar R4", 290000, "Vjen i zhdoganuar"),
+            ("solh", "Solarium horizontal", 430000, "Me doganë të paguar"),
+            ("solv", "Solarium vertikal", 640000, "Me doganë të paguar"),
+            ("tread", "Shirit për ecje", None, ""),
+            ("proj", "Projektor", None, ""),
+        ]:
+            d = {"emri": emri, "cmimi": cmimi, "shenim": shenim, "aktiv": True, "foto": f"assets/foto/{foto}.jpg"}
+            db.execute("INSERT INTO produkt(data) VALUES(?)", (json.dumps(d, ensure_ascii=False),))
+        vendos("produktet_u_vendosen", "1")
+    db.commit()
+
+
+nise()
 
 app = FastAPI(title="Gjithçka nga Kina", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -81,7 +128,7 @@ def ruaj_foto(b64: str | None) -> str | None:
 
 
 def fshi_foto(p: str | None):
-    if p:
+    if p and p.startswith("/foto/"):
         (FOTO / Path(p).name).unlink(missing_ok=True)
 
 
@@ -101,6 +148,7 @@ def pamja(nr: int, status: str, d: dict, ekipi: bool) -> dict:
     out = {"nr": nr, "status": status, **d}
     if not ekipi:  # Klienti nuk i sheh emrat e furnitorëve, vetëm çmimet.
         out["offers"] = [{"price": o["price"], "city": o.get("city", "")} for o in d["offers"]]
+        out.pop("shenimi_ekipit", None)
     return out
 
 
@@ -111,10 +159,19 @@ def klienti(nr: int, x_token: str = Header("")) -> tuple[sqlite3.Row, dict]:
     return r, d
 
 
+def nenshkrim(exp: str) -> str:  # Sesioni ndërrohet me fjalëkalimin, prandaj hyrjet e vjetra bien.
+    return hmac.new(cil("sekreti").encode(), f"{exp}|{cil('sesioni')}".encode(), "sha256").hexdigest()
+
+
+def hyrje_re() -> dict:
+    exp = str(int(time.time()) + 30 * 86400)
+    return {"token": f"{exp}.{nenshkrim(exp)}"}
+
+
 def ekipi(authorization: str = Header("")):
     try:
         exp, sig = authorization.removeprefix("Bearer ").split(".")
-        ok = hmac.compare_digest(sig, hmac.new(SEKRETI.encode(), exp.encode(), "sha256").hexdigest()) and int(exp) > time.time()
+        ok = hmac.compare_digest(sig.encode(), nenshkrim(exp).encode()) and int(exp) > time.time()
     except ValueError:
         ok = False
     if not ok:
@@ -136,18 +193,36 @@ class Kerkese(BaseModel):
     catalog: str = Field("", max_length=40)
 
 
+def foto_produkti(pid: str) -> str | None:
+    """Kërkesa e mban foton e vet, që të mbetet edhe kur produkti ndryshon."""
+    r = db.execute("SELECT data FROM produkt WHERE id=?", (pid,)).fetchone() if pid.isdigit() else None
+    p = json.loads(r["data"])["foto"] if r else None
+    if p and p.startswith("/foto/"):
+        src = FOTO / Path(p).name
+        if not src.is_file():
+            return None
+        name = secrets.token_urlsafe(18) + src.suffix
+        (FOTO / name).write_bytes(src.read_bytes())
+        return f"/foto/{name}"
+    return p
+
+
 @app.post("/kerkesat", status_code=201)
 def krijo(k: Kerkese, request: Request):
     kufizo(request, "krijo", 20, 3600)
+    return shto(k, False)
+
+
+def shto(k: Kerkese, e: bool) -> dict:
     if k.link and not re.match(r"https?://", k.link):
         raise HTTPException(422, "Linku duhet të fillojë me https://")
     d = k.model_dump(exclude={"photo"})
-    d |= {"photo": ruaj_foto(k.photo), "depot_photo": None, "offers": [], "transport": 0, "customs": 0, "chosen": None, "dates": {"new": tani()}}
+    d |= {"photo": ruaj_foto(k.photo) or foto_produkti(k.catalog), "shenimi_ekipit": "", "depot_photo": None, "offers": [], "transport": 0, "customs": 0, "chosen": None, "dates": {"new": tani()}}
     token = secrets.token_urlsafe(24)
     with lock:
         cur = db.execute("INSERT INTO req(token,status,data) VALUES(?,?,?)", (h(token), "new", json.dumps(d, ensure_ascii=False)))
         db.commit()
-    return {"token": token, **pamja(cur.lastrowid, "new", d, False)}
+    return {"token": token, **pamja(cur.lastrowid, "new", d, e)}
 
 
 @app.get("/kerkesat/{nr}")
@@ -200,11 +275,148 @@ class Hyrja(BaseModel):
 @app.post("/ekipi/hyrja")
 def hyrja(b: Hyrja, request: Request):
     kufizo(request, "hyrja", 8, 900)
-    fj = os.environ.get("EKIPI_FJALEKALIMI", "")
-    if len(fj) < 10 or not hmac.compare_digest(h(fj), h(b.password)):
+    if not fj_sakte(b.password):
         raise HTTPException(401, "Fjalëkalimi nuk është i saktë.")
-    exp = str(int(time.time()) + 30 * 86400)
-    return {"token": f"{exp}.{hmac.new(SEKRETI.encode(), exp.encode(), 'sha256').hexdigest()}"}
+    return hyrje_re()
+
+
+class FjalekalimiRi(BaseModel):
+    vjetri: str = Field(max_length=200)
+    riu: str = Field(max_length=200)
+
+
+@app.post("/ekipi/fjalekalimi", dependencies=[Depends(ekipi)])
+def ndrro_fjalekalimin(b: FjalekalimiRi, request: Request):
+    kufizo(request, "hyrja", 8, 900)
+    if not fj_sakte(b.vjetri):
+        raise HTTPException(422, "Fjalëkalimi i tashëm nuk është i saktë.")
+    if len(b.riu) < 10:
+        raise HTTPException(422, "Fjalëkalimi i ri duhet së paku 10 shenja.")
+    with lock:
+        vendos("fjalekalimi", fj_hash(b.riu))
+        vendos("sesioni", secrets.token_hex(8))
+        db.commit()
+    return hyrje_re()  # Kjo pajisje mbetet brenda, të tjerat dalin.
+
+
+# ---------- produktet dhe kontakti ----------
+def produkti(r: sqlite3.Row) -> dict:
+    return {"id": str(r["id"]), **json.loads(r["data"])}
+
+
+@app.get("/dyqani")
+def dyqani():
+    l = [produkti(r) for r in db.execute("SELECT * FROM produkt ORDER BY id")]
+    return {"produktet": [p for p in l if p["aktiv"]], "telefoni": cil("telefoni", "+38346998000"), "instagram": cil("instagram", "gjithckangakina")}
+
+
+@app.get("/ekipi/produktet", dependencies=[Depends(ekipi)])
+def produktet():
+    return [produkti(r) for r in db.execute("SELECT * FROM produkt ORDER BY id")]
+
+
+class Produkt(BaseModel):
+    emri: str = Field(min_length=2, max_length=80)
+    cmimi: int | None = Field(None, gt=0, le=1_000_000_000)
+    shenim: str = Field("", max_length=300)
+    aktiv: bool = True
+    foto_re: str | None = None
+
+
+@app.post("/ekipi/produktet", status_code=201, dependencies=[Depends(ekipi)])
+def shto_produkt(p: Produkt):
+    foto = ruaj_foto(p.foto_re)
+    if not foto:
+        raise HTTPException(422, "Shto një foto të produktit.")
+    d = p.model_dump(exclude={"foto_re"}) | {"foto": foto}
+    with lock:
+        i = db.execute("INSERT INTO produkt(data) VALUES(?)", (json.dumps(d, ensure_ascii=False),)).lastrowid
+        db.commit()
+    return {"id": str(i), **d}
+
+
+@app.put("/ekipi/produktet/{pid}", dependencies=[Depends(ekipi)])
+def ndrysho_produkt(pid: int, p: Produkt):
+    with lock:
+        r = db.execute("SELECT * FROM produkt WHERE id=?", (pid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "Produkti nuk u gjet.")
+        foto = json.loads(r["data"])["foto"]
+        if p.foto_re:
+            e_re = ruaj_foto(p.foto_re)
+            fshi_foto(foto)
+            foto = e_re
+        d = p.model_dump(exclude={"foto_re"}) | {"foto": foto}
+        db.execute("UPDATE produkt SET data=? WHERE id=?", (json.dumps(d, ensure_ascii=False), pid)); db.commit()
+    return {"id": str(pid), **d}
+
+
+@app.delete("/ekipi/produktet/{pid}", dependencies=[Depends(ekipi)])
+def fshi_produkt(pid: int):
+    with lock:
+        r = db.execute("SELECT * FROM produkt WHERE id=?", (pid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "Produkti nuk u gjet.")
+        fshi_foto(json.loads(r["data"])["foto"])
+        db.execute("DELETE FROM produkt WHERE id=?", (pid,)); db.commit()
+    return {"ok": True}
+
+
+class Kontakti(BaseModel):
+    telefoni: str = Field(pattern=r"^\+?[0-9 ]{6,20}$")
+    instagram: str = Field(pattern=r"^[A-Za-z0-9._]{1,30}$")
+
+
+@app.put("/ekipi/kontakti", dependencies=[Depends(ekipi)])
+def kontakti(k: Kontakti):
+    with lock:
+        vendos("telefoni", k.telefoni.replace(" ", "")); vendos("instagram", k.instagram); db.commit()
+    return {"telefoni": cil("telefoni"), "instagram": cil("instagram")}
+
+
+# ---------- kërkesat, nga ekipi ----------
+@app.post("/ekipi/kerkesat", status_code=201, dependencies=[Depends(ekipi)])
+def krijo_nga_ekipi(k: Kerkese):
+    r = shto(k, True)
+    r.pop("token")
+    return r
+
+
+@app.delete("/ekipi/kerkesat/{nr}", dependencies=[Depends(ekipi)])
+def fshi_nga_ekipi(nr: int):
+    with lock:
+        r, d = merr(nr)
+        if r["status"] not in ("delivered", "cancelled"):
+            raise HTTPException(409, "Anuloje ose dorëzoje së pari, pastaj fshihet.")
+        fshi_foto(d["photo"]); fshi_foto(d["depot_photo"])
+        db.execute("DELETE FROM req WHERE nr=?", (nr,)); db.commit()
+    return {"ok": True}
+
+
+class Shenimi(BaseModel):
+    text: str = Field(max_length=2000)
+
+
+@app.put("/ekipi/kerkesat/{nr}/shenimi", dependencies=[Depends(ekipi)])
+def shenimi(nr: int, s: Shenimi):
+    with lock:
+        r, d = merr(nr)
+        d["shenimi_ekipit"] = s.text.strip()
+        shkruaj(nr, r["status"], d)
+        return pamja(nr, r["status"], d, True)
+
+
+# Kërkesat që i shton ekipi s'kanë telefon klienti, prandaj pranimin e shënon ekipi.
+@app.post("/ekipi/kerkesat/{nr}/prano", dependencies=[Depends(ekipi)])
+def prano_nga_ekipi(nr: int, z: Zgjedhja):
+    with lock:
+        r, d = merr(nr)
+        if r["status"] != "offered" or z.i >= len(d["offers"]):
+            raise HTTPException(409, "Kjo ofertë nuk pranohet më.")
+        d["chosen"] = z.i
+        d["dates"]["accepted"] = tani()
+        shkruaj(nr, "accepted", d)
+        return pamja(nr, "accepted", d, True)
 
 
 @app.get("/ekipi/kerkesat", dependencies=[Depends(ekipi)])

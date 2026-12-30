@@ -25,3 +25,7 @@ flutter run
 ```
 
 Logoja, fotot e produkteve dhe emri u përkasin Gjithçka nga Kina. Fonti Archivo: licenca OFL te `app/assets/fonts/OFL.txt`.
+
+## Fjalëkalimi i ekipit
+
+I pari është ai te `EKIPI_FJALEKALIMI`. Pastaj ndërrohet te paneli → Cilësimet dhe pajisjet e tjera dalin vetë. Nëse harrohet: shto në server `RIVENDOS=1`, rindize, hyr me `EKIPI_FJALEKALIMI`, pastaj hiqe variablën.

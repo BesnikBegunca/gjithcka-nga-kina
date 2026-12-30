@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,12 +15,33 @@ import 'theme.dart';
 Future<Uint8List?> zgjidhFoto(BuildContext context, ImageSource s) async {
   try {
     final x = await ImagePicker().pickImage(source: s, maxWidth: 1400, maxHeight: 1400, imageQuality: 82, requestFullMetadata: false);
-    return x == null ? null : await x.readAsBytes();
+    if (x == null) return null;
+    final b = await x.readAsBytes();
+    // Kompjuteri e jep foton siç është, prandaj e zvogëlojmë vetë.
+    final f = desktop || !(b[0] == 0xFF && b[1] == 0xD8) ? await compute(zvogelo, b) : b;
+    if (f == null && context.mounted) njofto(context, 'Kjo foto nuk lexohet. Provo JPG, PNG ose WebP.');
+    return f;
   } on Exception {
     if (context.mounted) njofto(context, s == ImageSource.camera ? 'Kamera nuk u hap. Lejo qasjen te Cilësimet.' : 'Fotoja nuk u hap. Lejo qasjen te Cilësimet.');
     return null;
   }
 }
+
+/// JPG me anën e gjatë deri 1400 pikë; null kur skedari s'është foto.
+Uint8List? zvogelo(Uint8List b) {
+  try {
+    var i = img.decodeImage(b);
+    if (i == null) return null;
+    i = img.bakeOrientation(i);
+    if (max(i.width, i.height) > 1400) i = i.width >= i.height ? img.copyResize(i, width: 1400, interpolation: img.Interpolation.average) : img.copyResize(i, height: 1400, interpolation: img.Interpolation.average);
+    if (i.hasAlpha) i = img.compositeImage(img.Image(width: i.width, height: i.height)..clear(img.ColorRgb8(255, 255, 255)), i);
+    return img.encodeJpg(i, quality: 85);
+  } on Exception {
+    return null;
+  }
+}
+
+bool get desktop => const {TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux}.contains(defaultTargetPlatform);
 
 Future<void> hapLink(BuildContext context, String u) async {
   var ok = false;
@@ -27,7 +50,7 @@ Future<void> hapLink(BuildContext context, String u) async {
   } on Exception {
     ok = false;
   }
-  if (!ok && context.mounted) njofto(context, u.startsWith('tel:') ? 'Na telefono: +383 46 998 000' : 'Linku nuk u hap.');
+  if (!ok && context.mounted) njofto(context, u.startsWith('tel:') ? 'Na telefono: ${numri(klienti.dyqani.telefoni)}' : 'Linku nuk u hap.');
 }
 
 void shko(BuildContext context, Widget w) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => w));
@@ -48,12 +71,15 @@ class _KreuState extends State<Kreu> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     klienti.rifresko();
+    klienti.rifreskoDyqanin();
     if (!klienti.depo.prove) timer = Timer.periodic(const Duration(seconds: 30), (_) => klienti.rifresko());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed) klienti.rifresko();
+    if (s != AppLifecycleState.resumed) return;
+    klienti.rifresko();
+    klienti.rifreskoDyqanin();
   }
 
   @override
@@ -137,8 +163,10 @@ class Ballina extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
+  Widget build(BuildContext context) => ListenableBuilder(listenable: klienti, builder: (context, _) => _faqja(context));
+
+  Widget _faqja(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width, produktet = klienti.dyqani.produktet;
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 14), child: Align(alignment: Alignment.centerLeft, child: Logo())),
       Container(
@@ -170,7 +198,7 @@ class Ballina extends StatelessWidget {
           ),
         ]),
       ),
-      Padding(
+      if (produktet.isNotEmpty) Padding(
         padding: const EdgeInsets.fromLTRB(16, 26, 16, 12),
         child: Text('Gati për porosi', style: ts(24, w: 850, ls: -.02)),
       ),
@@ -179,10 +207,10 @@ class Ballina extends StatelessWidget {
         child: LayoutBuilder(builder: (context, b) {
           final gj = b.maxWidth, gjysma = (gj - 10) / 2;
           return Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final (i, a) in katalogu.indexed)
+            for (final (i, a) in produktet.indexed)
               SizedBox(
-                width: i == 0 ? gj : gjysma,
-                height: i == 0 ? gj * .62 : gjysma * 1.18,
+                width: i == 0 || i == produktet.length - 1 && i.isOdd ? gj : gjysma,
+                height: i == 0 || i == produktet.length - 1 && i.isOdd ? gj * .62 : gjysma * 1.18,
                 child: _Karta(a, i, onTap: () async {
                   final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => KerkesaRe(artikull: a)));
                   if (ok == true) onPorosit();
@@ -220,7 +248,12 @@ class _Karta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Sfondi i secilës foto te postimi i tyre.
-    final bg = switch (a.id) { 'dent' => const Color(0xFFF7F7F4), 'tread' => lime, _ => blue };
+    final bg = switch (a.foto) {
+      'assets/foto/dent.jpg' => const Color(0xFFF7F7F4),
+      'assets/foto/tread.jpg' => lime,
+      final f when f.startsWith('assets/') => blue,
+      _ => Colors.white,
+    };
     final fg = bg == blue ? Colors.white : ink;
     return Semantics(
       button: true,
@@ -229,7 +262,7 @@ class _Karta extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Stack(children: [
-            Positioned.fill(top: 38, bottom: 6, child: Foto(a.foto, fit: BoxFit.contain)),
+            Positioned.fill(top: 38, bottom: 6, child: Foto(a.foto, fit: a.foto.startsWith('assets/') ? BoxFit.contain : BoxFit.cover)),
             Positioned(left: 12, top: 10, right: 8, child: Text(a.emri, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, w: 750, c: fg))),
             Positioned(
               right: 0, bottom: 0, //
@@ -248,10 +281,13 @@ class _Karta extends StatelessWidget {
 
 // ---------- kërkesa e re ----------
 class KerkesaRe extends StatefulWidget {
-  const KerkesaRe({super.key, this.foto, this.artikull, this.meLink = false});
+  const KerkesaRe({super.key, this.foto, this.artikull, this.meLink = false, this.ekipi = false});
   final Uint8List? foto;
   final Artikull? artikull;
   final bool meLink;
+
+  /// Kur ekipi e shton kërkesën për një klient që shkroi në DM ose telefonoi.
+  final bool ekipi;
   @override
   State<KerkesaRe> createState() => _KerkesaReState();
 }
@@ -263,9 +299,9 @@ class _KerkesaReState extends State<KerkesaRe> {
     'title': TextEditingController(text: widget.artikull?.emri),
     'qty': TextEditingController(text: '1'),
     for (final k in ['link', 'note']) k: TextEditingController(),
-    for (final k in ['name', 'phone', 'city']) k: TextEditingController(text: klienti.prefs.getString('k_$k')),
+    for (final k in ['name', 'phone', 'city']) k: TextEditingController(text: widget.ekipi ? '' : klienti.prefs.getString('k_$k')),
   };
-  late bool biz = klienti.prefs.getBool('k_biz') ?? false;
+  late bool biz = !widget.ekipi && klienti.prefs.getBool('k_biz') ?? false;
   bool kontejner = false, busy = false;
 
   @override
@@ -277,7 +313,7 @@ class _KerkesaReState extends State<KerkesaRe> {
   }
 
   Future<void> _foto() async {
-    final s = await showModalBottomSheet<ImageSource>(
+    final s = desktop ? ImageSource.gallery : await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: off,
       shape: const RoundedRectangleBorder(),
@@ -302,12 +338,18 @@ class _KerkesaReState extends State<KerkesaRe> {
     FocusScope.of(context).unfocus();
     setState(() => busy = true);
     final v = {for (final e in c.entries) e.key: e.value.text.trim()};
+    final k = {...v, 'qty': int.parse(v['qty']!), 'biz': biz, 'container': kontejner, 'catalog': widget.artikull?.id ?? ''};
     try {
+      if (widget.ekipi) {
+        final n = await klienti.depo.krijoNgaEkipi(k, foto);
+        if (mounted) Navigator.pop(context, n);
+        return;
+      }
       for (final k in ['name', 'phone', 'city']) {
         await klienti.prefs.setString('k_$k', v[k]!);
       }
       await klienti.prefs.setBool('k_biz', biz);
-      await klienti.dergo({...v, 'qty': int.parse(v['qty']!), 'biz': biz, 'container': kontejner, 'catalog': widget.artikull?.id ?? ''}, foto);
+      await klienti.dergo(k, foto);
       if (!mounted) return;
       njofto(context, 'Kërkesa u dërgua. Ofertën e gjen te Porositë.');
       Navigator.pop(context, true);
@@ -343,7 +385,7 @@ class _KerkesaReState extends State<KerkesaRe> {
     String? minimum(String s, int n) => s.length < n ? 'Plotëso këtë fushë.' : null;
     return Scaffold(
       appBar: AppBar(title: Text(a == null ? 'Kërkesë e re' : 'Porosi')),
-      body: Form(
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Form(
         key: form,
         child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), children: [
           SizedBox(
@@ -386,7 +428,7 @@ class _KerkesaReState extends State<KerkesaRe> {
           const SizedBox(height: 12),
           _f('note', 'Madhësia, ngjyra ose diçka tjetër', lines: 2),
           const SizedBox(height: 10),
-          Text('Ku të kthejmë përgjigje?', style: ts(21, w: 850, ls: -.02)),
+          Text(widget.ekipi ? 'Klienti' : 'Ku të kthejmë përgjigje?', style: ts(21, w: 850, ls: -.02)),
           const SizedBox(height: 10),
           AutofillGroup(
             child: Column(children: [
@@ -396,10 +438,10 @@ class _KerkesaReState extends State<KerkesaRe> {
             ]),
           ),
         ]),
-      ),
+      ))),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-        child: Buton(busy ? 'Po dërgohet' : 'Dërgo kërkesën', busy: busy, onTap: _dergo),
+        child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 612), child: Buton(busy ? 'Po dërgohet' : widget.ekipi ? 'Ruaje kërkesën' : 'Dërgo kërkesën', busy: busy, onTap: _dergo))),
       ),
     );
   }
@@ -515,7 +557,7 @@ class _PorosiaState extends State<Porosia> {
                 ],
                 const SizedBox(height: 8),
                 Row(children: [
-                  Link('Na telefono', onTap: () => hapLink(context, 'tel:$telefoni')),
+                  Link('Na telefono', onTap: () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
                   const Spacer(),
                   if (!k.neRruge) Link('Fshije', c: ink, onTap: busy ? null : _fshi),
                 ]),
@@ -651,7 +693,9 @@ class Ndjekja extends StatelessWidget {
 class Une extends StatelessWidget {
   const Une({super.key});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: klienti, builder: (context, _) => _faqja(context));
+
+  Widget _faqja(BuildContext context) {
     Widget r(IconData i, String t, VoidCallback f) => Material(
           color: Colors.white,
           child: InkWell(
@@ -667,8 +711,8 @@ class Une extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
       Text('Unë', style: titull(44)),
       const SizedBox(height: 16),
-      r(Icons.call_outlined, '+383 46 998 000', () => hapLink(context, 'tel:$telefoni')),
-      r(Icons.alternate_email_sharp, 'gjithckangakina në Instagram', () => hapLink(context, instagram)),
+      r(Icons.call_outlined, numri(klienti.dyqani.telefoni), () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
+      r(Icons.alternate_email_sharp, '${klienti.dyqani.instagram} në Instagram', () => hapLink(context, 'https://www.instagram.com/${klienti.dyqani.instagram}/')),
       if (!klienti.depo.prove) r(Icons.lock_outline_sharp, 'Privatësia', () => hapLink(context, '$api/privatesia')),
       r(Icons.badge_outlined, 'Hyrja e ekipit', () => shko(context, const Ekipi())),
       const SizedBox(height: 18),
