@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'animacione.dart';
 import 'njoftimet.dart';
 import 'paneli.dart';
+import 'fatura.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -605,6 +606,10 @@ class _PorosiaState extends State<Porosia> {
                   if (k.status == 'offered' && k.offers.length > 1)
                     for (final (i, o) in k.offers.indexed) Hyrje(radha: i * 2, child: _oferta(k, i, o, i == at)),
                   _totali(k, at),
+                ],
+                if (k.fatura != null) ...[
+                  const SizedBox(height: 8),
+                  FaturaKarta(k.fatura!, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(k.fatura!, merr: (t) => klienti.fatura(k.nr, t))))),
                 ],
                 const SizedBox(height: 8),
                 Material(

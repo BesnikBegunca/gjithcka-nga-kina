@@ -278,6 +278,66 @@ void main() {
     await foto(t, 'mac-10-dergesa');
   });
 
+  testWidgets('kompjuteri: fatura, vula dhe nënshkrimi', (t) async {
+    await klienti.depo.gjendja(142, 'delivered');
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Arkivi'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Nr. 142'));
+    await t.pumpAndSettle();
+    final b = find.text('Bëje faturën', skipOffstage: false);
+    await t.scrollUntilVisible(b, 200, scrollable: find.descendant(of: find.byType(Detajet), matching: find.byType(Scrollable)).first);
+    await t.pumpAndSettle();
+    await foto(t, 'mac-12-beje-faturen');
+    await t.tap(b);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-13-fatura');
+    await t.tap(find.text('Nënshkruan marrësi'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Nënshkruaj dhe vulose'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('duhet të nënshkruajë'), findsOneWidget);
+    final r = t.getRect(find.byKey(const ValueKey('nenshkrimi')));
+    final g = await t.startGesture(r.centerLeft + const Offset(90, 20));
+    for (var i = 1; i < 40; i++) {
+      await g.moveTo(r.centerLeft + Offset(90 + i * 9, 20 - 50 * (i % 8 - 4) / 4));
+    }
+    await g.up();
+    await t.pumpAndSettle();
+    await foto(t, 'mac-14-nenshkrimi');
+    await t.tap(find.text('Nënshkruaj dhe vulose'));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await t.pumpAndSettle();
+    expect((await klienti.depo.faturat()).single.nenshkruar, isTrue);
+    expect(find.text('Nënshkruan marrësi'), findsNothing);
+    await foto(t, 'mac-15-e-nenshkruar');
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Faturat'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-16-faturat');
+    expect(find.textContaining('-0001'), findsWidgets);
+  });
+
+  testWidgets('telefoni: klienti e hap faturën', (t) async {
+    await klienti.depo.gjendja(142, 'delivered');
+    await klienti.depo.beFature(142, emri: 'Klient', vijat: [[Offset.zero, const Offset(1, 1)]]);
+    await klienti.rifresko();
+    await hap(t, tel, const Porosia(142));
+    await t.pumpAndSettle();
+    final f = find.textContaining('E vulosur dhe', skipOffstage: false);
+    await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await foto(t, 'tel-18-karta-e-fatures');
+    await t.tap(f);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await t.pumpAndSettle();
+    await foto(t, 'tel-19-fatura');
+    expect(find.text('Printo'), findsOneWidget);
+  });
+
   testWidgets('kompjuteri: ekrani i hyrjes', (t) async {
     await klienti.depo.dil();
     await hap(t, mac, const Ekipi());

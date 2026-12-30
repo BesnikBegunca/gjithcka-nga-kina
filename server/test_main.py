@@ -1,4 +1,4 @@
-import base64, os, tempfile
+import base64, json, os, re, tempfile
 
 os.environ["DATA"] = tempfile.mkdtemp()
 os.environ["EKIPI_FJALEKALIMI"] = "vetem-per-teste"
@@ -154,6 +154,56 @@ def test_njoftimet(monkeypatch):
     assert not main.db.execute("SELECT 1 FROM pajisja WHERE token=?", (tel,)).fetchone()
 
 
+def test_fatura(monkeypatch):
+    import io
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation import validate_pdf_signature
+
+    main._hits.clear()
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "shembull.app")
+    a = ekip()
+    r = c.post("/kerkesat", json=K).json(); nr, t = r["nr"], {"X-Token": r["token"]}
+    v = {"emri": "Arta B.", "vijat": [[[.1, .5], [.2, .2], [.3, .8], [.4, .4]], [[.5, .5], [.9, .6]]]}
+    assert c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json={}).status_code == 409  # ende s'është dorëzuar
+    c.put(f"/ekipi/kerkesat/{nr}/oferta", headers=a, json={"offers": [{"price": 11800, "supplier": "Fabrika 1"}], "transport": 4200, "customs": 3300})
+    c.post(f"/kerkesat/{nr}/prano", headers=t, json={"i": 0})
+    c.patch(f"/ekipi/kerkesat/{nr}", headers=a, json={"status": "delivered"})
+    assert c.get(f"/kerkesat/{nr}/fatura.pdf", headers=t).status_code == 404
+    assert c.put("/ekipi/biznesi", headers=a, json={"emri": "Biznesi Sh.p.k.", "nui": "123456789", "adresa": "Prishtinë"}).json()["nui"] == "123456789"
+    assert c.put("/ekipi/biznesi", headers=a, json={"emri": "Biznesi", "nui": "12a"}).status_code == 422
+
+    f = c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json={}).json()["fatura"]
+    assert re.fullmatch(r"\d{4}-0001", f["nr"]) and f["totali"] == 19300 and not f["nenshkruar"]
+    c.put("/ekipi/biznesi", headers=a, json={"emri": "Emër tjetër", "nui": "9"})  # fatura e bërë nuk ndryshon
+    for gabim in ({"vijat": v["vijat"]}, v | {"vijat": [[[2, 0]] * 9]}, v | {"vijat": [[[0, 0]] * 7000]}):
+        assert c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json=gabim).status_code == 422
+    f2 = c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json=v).json()["fatura"]
+    assert f2["nr"] == f["nr"] and f2["data"] == f["data"] and f2["nenshkruar"] and f2["marresi"] == "Arta B."
+    assert c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json=v).status_code == 409
+    assert c.patch(f"/ekipi/kerkesat/{nr}", headers=a, json={"status": "customs"}).status_code == 409
+
+    pdf = c.get(f"/kerkesat/{nr}/fatura.pdf", headers=t)
+    assert pdf.headers["content-type"] == "application/pdf" and c.get(f"/ekipi/faturat/{f['nr']}.pdf", headers=a).content == pdf.content
+    assert c.get(f"/kerkesat/{nr}/fatura.png", headers=t).content[:4] == b"\x89PNG" and c.get(f"/kerkesat/{nr}/fatura.pdf").status_code == 404
+    assert b"Fabrika" not in pdf.content
+    import pypdfium2
+    txt = pypdfium2.PdfDocument(pdf.content)[0].get_textpage().get_text_range()
+    assert "Biznesi Sh.p.k." in txt and "NUI 123456789" in txt and "193 €" in txt and "Fabrika" not in txt
+
+    sig = PdfFileReader(io.BytesIO(pdf.content)).embedded_signatures[0]
+    s = validate_pdf_signature(sig)
+    assert s.intact and s.valid and s.coverage.name == "ENTIRE_FILE"
+    prish = pdf.content.replace(b"/Producer", b"/Producar", 1) if b"/Producer" in pdf.content else pdf.content.replace(b"/MediaBox", b"/MediaBux", 1)
+    assert prish != pdf.content and not validate_pdf_signature(PdfFileReader(io.BytesIO(prish), strict=False).embedded_signatures[0]).intact
+
+    celesi = main.db.execute("SELECT celesi FROM fatura WHERE nr=?", (f["nr"],)).fetchone()["celesi"]
+    v_ = c.get(f"/fatura/{celesi}")
+    assert "193 €" in v_.text and main.fat.gjurma(json.loads(main.db.execute("SELECT data FROM fatura").fetchone()["data"])) in v_.text
+    assert "Arta" not in v_.text and "044" not in v_.text and c.get("/fatura/gabim").status_code == 404
+    assert c.delete(f"/kerkesat/{nr}", headers=t).status_code == 200
+    assert [x["nr"] for x in c.get("/ekipi/faturat", headers=a).json()] == [f["nr"]]  # fatura mbetet për kontabilitet
+
+
 def test_apns_jwt(monkeypatch):
     import jwt, njoftimet
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -179,7 +229,7 @@ def test_krejt_ekipi_kerkon_hyrje():
     for r in main.app.routes:
         if r.path.startswith("/ekipi/") and r.path != "/ekipi/hyrja":
             for m in r.methods - {"HEAD"}:
-                assert c.request(m, r.path.replace("{nr}", "1").replace("{pid}", "1"), json={}).status_code == 401, r.path
+                assert c.request(m, r.path.replace("{nr}", "1").replace("{pid}", "1").replace("{fnr}.{lloji}", "2027-0001.pdf"), json={}).status_code == 401, r.path
 
 
 def test_sherbimi():

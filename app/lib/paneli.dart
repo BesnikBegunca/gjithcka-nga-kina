@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'klienti.dart';
 import 'menaxhimi.dart';
 import 'njoftimet.dart';
+import 'fatura.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -76,6 +77,7 @@ const _pjeset = [
   ('Kërkesat', Icons.inbox_outlined, ['new', 'searching', 'offered']),
   ('Dërgesat', Icons.local_shipping_outlined, ['accepted', 'paid', 'depot', 'transit', 'customs']),
   ('Arkivi', Icons.archive_outlined, ['delivered', 'cancelled']),
+  ('Faturat', Icons.receipt_long_outlined, <String>[]),
   ('Produktet', Icons.sell_outlined, <String>[]),
   ('Klientët', Icons.people_outline_sharp, <String>[]),
   ('Cilësimet', Icons.tune_sharp, <String>[]),
@@ -193,12 +195,13 @@ class _PaneliState extends State<Paneli> {
       SizedBox(width: gjere ? 172 : 176, child: Buton('Kërkesë e re', h: 48, bg: ink, fg: Colors.white, icon: Icons.add_sharp, onTap: _reja)),
     ]);
     final mesi = switch (pjesa) {
-      3 => const Produktet(),
-      4 => Klientet(krejt ?? [], onHap: (k) {
+      3 => const Faturat(),
+      4 => const Produktet(),
+      5 => Klientet(krejt ?? [], onHap: (k) {
           setState(() => pjesa = _pjeset.indexWhere((p) => p.$3.contains(k.status)));
           _hap(k, gjere);
         }),
-      5 => Cilesimet(onDil: _dil),
+      6 => Cilesimet(onDil: _dil),
       _ => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           koka,
           const SizedBox(height: 14),
@@ -490,6 +493,21 @@ class _DetajetState extends State<Detajet> {
     }
   }
 
+  void _hapFaturen(Kerkesa x) => Navigator.push(
+      context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(x.fatura!, merr: (t) => klienti.depo.faturaEkipit(x.fatura!.nr, t), k: x, onChanged: widget.onChanged)));
+
+  Future<void> _fatura() async {
+    setState(() => busy = true);
+    try {
+      final n = await klienti.depo.beFature(k.nr);
+      widget.onChanged(n);
+      if (mounted) _hapFaturen(n);
+    } on Gabim catch (e) {
+      if (mounted) njofto(context, e);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
   Widget _rr(String a, String b) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 104, child: Text(a, style: ts(16, c: mut))), Expanded(child: SelectableText(b, style: ts(16, w: 650)))]),
@@ -599,6 +617,10 @@ class _DetajetState extends State<Detajet> {
               ),
             ),
           ),
+        if (k.status == 'delivered') ...[
+          const SizedBox(height: 10),
+          if (k.fatura == null) Buton('Bëje faturën', busy: busy, icon: Icons.receipt_long_outlined, onTap: _fatura) else FaturaKarta(k.fatura!, bg: off, onTap: () => _hapFaturen(k)),
+        ],
         if (tjetri != null) ...[
           const SizedBox(height: 10),
           Buton('Vendos: ${emri(tjetri)}', busy: busy, icon: Icons.arrow_forward_sharp, onTap: () => _bej(() => klienti.depo.gjendja(k.nr, tjetri), 'Klienti e sheh hapin e ri.')),

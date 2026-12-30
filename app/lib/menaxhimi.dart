@@ -349,11 +349,21 @@ class Cilesimet extends StatefulWidget {
 class _CilesimetState extends State<Cilesimet> {
   final tel = TextEditingController(text: numri(klienti.dyqani.telefoni)), insta = TextEditingController(text: klienti.dyqani.instagram);
   final v = TextEditingController(), r1 = TextEditingController(), r2 = TextEditingController();
+  final bEmri = TextEditingController(), bNui = TextEditingController(), bAdresa = TextEditingController(), bLlogaria = TextEditingController();
   bool shihet = false, busy = false;
 
   @override
   void initState() {
     super.initState();
+    klienti.depo.biznesi().then((b) {
+      if (!mounted) return;
+      bEmri.text = b.emri;
+      bNui.text = b.nui;
+      bAdresa.text = b.adresa;
+      bLlogaria.text = b.llogaria;
+    }, onError: (Object e) {
+      if (mounted) njofto(context, e);
+    });
     klienti.rifreskoDyqanin().then((_) {
       if (!mounted) return;
       tel.text = numri(klienti.dyqani.telefoni);
@@ -363,7 +373,7 @@ class _CilesimetState extends State<Cilesimet> {
 
   @override
   void dispose() {
-    for (final c in [tel, insta, v, r1, r2]) {
+    for (final c in [tel, insta, v, r1, r2, bEmri, bNui, bAdresa, bLlogaria]) {
       c.dispose();
     }
     super.dispose();
@@ -388,6 +398,13 @@ class _CilesimetState extends State<Cilesimet> {
       await klienti.depo.ruajKontaktin(t, i);
       await klienti.rifreskoDyqanin();
     }, 'Kontakti u ruajt. Klientët e shohin menjëherë.');
+  }
+
+  Future<void> _biznesi() async {
+    final nui = bNui.text.replaceAll(' ', '');
+    if (bEmri.text.trim().length < 2) return njofto(context, 'Shkruaj emrin e biznesit.');
+    if (!RegExp(r'^\d{0,15}$').hasMatch(nui)) return njofto(context, 'NUI ka vetëm numra.');
+    await _bej(() => klienti.depo.ruajBiznesin(Biznesi(emri: bEmri.text.trim(), nui: nui, adresa: bAdresa.text.trim(), llogaria: bLlogaria.text.trim())), 'Të dhënat u ruajtën. Dalin te faturat e reja.');
   }
 
   Future<void> _fjalekalimi() async {
@@ -428,6 +445,13 @@ class _CilesimetState extends State<Cilesimet> {
           constraints: const BoxConstraints(maxWidth: 620),
           child: ListView(children: [
             _kuti('Kontakti në aplikacion', [_f(tel, 'Telefoni dhe WhatsApp'), _f(insta, 'Instagrami'), Buton('Ruaj kontaktin', h: 52, icon: null, busy: busy, onTap: _kontakti)]),
+            _kuti('Të dhënat në faturë', [
+              _f(bEmri, 'Emri i biznesit'),
+              _f(bNui, 'NUI'),
+              _f(bAdresa, 'Adresa'),
+              _f(bLlogaria, 'Llogaria bankare (nëse do të dalë)'),
+              Buton('Ruaj të dhënat', h: 52, icon: null, busy: busy, onTap: _biznesi),
+            ]),
             _kuti('Fjalëkalimi i ekipit', [
               if (klienti.depo.prove)
                 Text("Versioni prove s'ka fjalëkalim.", style: ts(17))

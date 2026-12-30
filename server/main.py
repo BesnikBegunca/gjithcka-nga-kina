@@ -4,22 +4,26 @@ Mjedisi:
   EKIPI_FJALEKALIMI  fjalëkalimi i parë i ekipit, së paku 10 shenja (pastaj ndërrohet në aplikacion)
   SEKRETI            çelës i gjatë i rastit për nënshkrimin e hyrjeve
   RIVENDOS=1         nëse harrohet fjalëkalimi: në ndezje kthehet prapë EKIPI_FJALEKALIMI (hiqe pastaj)
+  FATURA_P12, FATURA_P12_FJALEKALIMI  certifikata për nënshkrimin e faturave (base64); pa to krijohet një vetë
   DATA               dosja e databazës dhe e fotove (në Railway: volumi, p.sh. /data)
 """
-import base64, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time
+import base64, hashlib, hmac, html, json, os, re, secrets, sqlite3, threading, time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 
+import fatura as fat
 from njoftimet import Njoftimet, euro
 
 DATA = Path(os.environ.get("DATA", "./data"))
 FOTO = DATA / "foto"
 FOTO.mkdir(parents=True, exist_ok=True)
+FATURA = DATA / "fatura"
+FATURA.mkdir(parents=True, exist_ok=True)
 
 RRJEDHA = ["new", "searching", "offered", "accepted", "paid", "depot", "transit", "customs", "delivered"]
 MAX_FOTO = 6 * 1024 * 1024
@@ -31,6 +35,7 @@ db.execute("CREATE TABLE IF NOT EXISTS req(nr INTEGER PRIMARY KEY AUTOINCREMENT,
 if not db.execute("SELECT 1 FROM sqlite_sequence WHERE name='req'").fetchone():
     db.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('req',1000)")
 db.execute("CREATE TABLE IF NOT EXISTS produkt(id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")
+db.execute("CREATE TABLE IF NOT EXISTS fatura(nr TEXT PRIMARY KEY, req INTEGER NOT NULL, celesi TEXT NOT NULL UNIQUE, data TEXT NOT NULL)")
 db.execute("CREATE TABLE IF NOT EXISTS cilesim(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
 db.commit()
 lock = threading.RLock()
@@ -80,6 +85,7 @@ def nise():
 
 nise()
 njoftimet = Njoftimet(db, lock)
+vulosesi = fat.Vulosesi(DATA, cil("sekreti"))
 
 # ---------- kodi i porosisë ----------
 SHKRONJAT = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # pa 0/O dhe 1/I, që të mos ngatërrohen
@@ -532,6 +538,8 @@ def gjendja(nr: int, g: Gjendja):
     with lock:
         r, d = merr(nr)
         st = r["status"]
+        if d.get("fatura") and g.status != st:
+            raise HTTPException(409, "Kjo porosi ka faturë, prandaj gjendja nuk ndryshohet më.")
         if g.status == "cancelled":
             d["dates"]["cancelled"] = tani()
         elif g.status not in RRJEDHA or g.status in ("new", "offered", "accepted") and g.status != st:
@@ -556,6 +564,133 @@ def gjendja(nr: int, g: Gjendja):
         elif g.status != st:  # Kthim mbrapa: karta rregullohet pa njoftim.
             njoftimet.levize(nr, g.status, d)
         return pamja(nr, g.status, d, True)
+
+
+# ---------- faturat ----------
+class Biznesi(BaseModel):
+    emri: str = Field(min_length=2, max_length=80)
+    nui: str = Field("", pattern=r"^[0-9]{0,15}$")
+    adresa: str = Field("", max_length=120)
+    llogaria: str = Field("", max_length=60)
+
+
+def biznesi() -> dict:
+    return {"emri": "Gjithçka nga Kina", "nui": "", "adresa": "", "llogaria": "", **json.loads(cil("biznesi", "{}"))}
+
+
+@app.get("/ekipi/biznesi", dependencies=[Depends(ekipi)])
+def shiko_biznesin():
+    return biznesi()
+
+
+@app.put("/ekipi/biznesi", dependencies=[Depends(ekipi)])
+def ruaj_biznesin(b: Biznesi):
+    with lock:
+        vendos("biznesi", json.dumps({k: v.strip() for k, v in b.model_dump().items()}, ensure_ascii=False)); db.commit()
+    return biznesi()
+
+
+class Nenshkrimi(BaseModel):
+    """Vijat e gishtit, pikat nga 0 deri në 1. Pa vija fatura printohet dhe nënshkruhet me laps."""
+    emri: str = Field("", max_length=80)
+    vijat: list[list[tuple[float, float]]] = Field([], max_length=60)
+
+
+def permbledhje(f: dict) -> dict:
+    p = f["produkti"]
+    return {"nr": f["nr"], "data": f["data"], "kodi": f["kodi"], "klienti": f["klienti"]["emri"], "titulli": p["emri"], "totali": p["cmimi"] + p["transporti"] + p["dogana"],
+            "marresi": (f.get("nenshkrimi") or {}).get("emri", ""), "nenshkruar": bool(f.get("nenshkrimi"))}
+
+
+def ruaj_faturen(f: dict):
+    pdf = vulosesi.vulos(fat.vizato(f), f["nr"])
+    (FATURA / f"{f['nr']}.png").write_bytes(fat.foto(pdf))
+    (FATURA / f"{f['nr']}.pdf").write_bytes(pdf)
+
+
+@app.post("/ekipi/kerkesat/{nr}/fatura", dependencies=[Depends(ekipi)])
+def be_fature(nr: int, n: Nenshkrimi, request: Request):
+    """Herën e parë krijon faturën; të dhënat e saj nuk ndryshojnë më, i shtohet vetëm nënshkrimi i marrësit."""
+    pikat = sum(map(len, n.vijat))
+    if pikat > 6000 or any(not (0 <= x <= 1 and 0 <= y <= 1) for v in n.vijat for x, y in v):
+        raise HTTPException(422, "Nënshkrimi nuk u lexua. Provo prapë.")
+    if n.vijat and (pikat < 5 or len(n.emri.strip()) < 2):
+        raise HTTPException(422, "Duhen emri dhe nënshkrimi i marrësit.")
+    with lock:
+        r, d = merr(nr)
+        if r["status"] != "delivered":
+            raise HTTPException(409, "Fatura bëhet kur malli të jetë dorëzuar.")
+        koha = tani()
+        rr = db.execute("SELECT * FROM fatura WHERE req=?", (nr,)).fetchone()
+        if rr:
+            f = json.loads(rr["data"])
+            if f.get("nenshkrimi"):
+                raise HTTPException(409, "Fatura është nënshkruar tashmë.")
+        else:
+            viti = koha[:4]
+            i = db.execute("SELECT COALESCE(MAX(CAST(substr(nr,6) AS INTEGER)),0)+1 i FROM fatura WHERE nr LIKE ?", (viti + "-%",)).fetchone()["i"]
+            o, celesi = d["offers"][d["chosen"] or 0], secrets.token_urlsafe(15)
+            baza = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"] if os.environ.get("RAILWAY_PUBLIC_DOMAIN") else str(request.base_url).rstrip("/")
+            f = {"nr": f"{viti}-{i:04d}", "data": koha, "dorezuar": d["dates"].get("delivered"), "kodi": d["kodi"],
+                 "klienti": {"emri": d["name"], "telefoni": d["phone"], "qyteti": d["city"]},
+                 "produkti": {"emri": d["title"], "sasia": d["qty"], "kontejner": d["container"], "cmimi": o["price"], "transporti": d["transport"], "dogana": d["customs"]},
+                 "biznesi": biznesi() | {"telefoni": cil("telefoni", "+383 46 998 000"), "instagram": cil("instagram", "gjithckangakina")},
+                 "url": f"{baza}/fatura/{celesi}", "nenshkrimi": None}
+        if n.vijat:
+            f["nenshkrimi"] = {"emri": n.emri.strip(), "vijat": [[(round(x, 4), round(y, 4)) for x, y in v] for v in n.vijat if v], "data": koha}
+        ruaj_faturen(f)
+        t = json.dumps(f, ensure_ascii=False)
+        if rr:
+            db.execute("UPDATE fatura SET data=? WHERE nr=?", (t, f["nr"]))
+        else:
+            db.execute("INSERT INTO fatura VALUES(?,?,?,?)", (f["nr"], nr, celesi, t))
+        d["fatura"] = permbledhje(f)
+        shkruaj(nr, r["status"], d)
+        if not rr:
+            njoftimet.fatura(nr, f["nr"], d["title"])
+        return pamja(nr, r["status"], d, True)
+
+
+def skedari(fnr: str, lloji: str) -> Response:
+    p = FATURA / f"{fnr}.{lloji}"
+    if lloji not in ("pdf", "png") or not re.fullmatch(r"\d{4}-\d{4,}", fnr) or not p.is_file():
+        raise HTTPException(404, "Fatura nuk u gjet.")
+    return Response(p.read_bytes(), media_type="application/pdf" if lloji == "pdf" else "image/png",
+                    headers={"Cache-Control": "no-store", "Content-Disposition": f'inline; filename="Fatura {fnr}.{lloji}"'})
+
+
+@app.get("/ekipi/faturat", dependencies=[Depends(ekipi)])
+def faturat():
+    return [permbledhje(json.loads(r["data"])) for r in db.execute("SELECT data FROM fatura ORDER BY nr DESC LIMIT 1000")]
+
+
+@app.get("/ekipi/faturat/{fnr}.{lloji}", dependencies=[Depends(ekipi)])
+def fatura_ekipit(fnr: str, lloji: str):
+    return skedari(fnr, lloji)
+
+
+@app.get("/kerkesat/{nr}/fatura.{lloji}")
+def fatura_klientit(nr: int, lloji: str, rd=Depends(klienti)):
+    return skedari((rd[1].get("fatura") or {}).get("nr", ""), lloji)
+
+
+@app.get("/fatura/{celesi}", response_class=HTMLResponse)
+def verifiko_faturen(celesi: str, request: Request):
+    """Kodi QR i faturës: tregon që fatura është e vërtetë, pa emër dhe telefon."""
+    kufizo(request, "fatura", 60, 600)
+    r = db.execute("SELECT data FROM fatura WHERE celesi=?", (celesi,)).fetchone()
+    f = json.loads(r["data"]) if r else None
+    if f:
+        p = permbledhje(f)
+        rr = [("Numri", p["nr"]), ("Data", fat.dita(p["data"])), ("Produkti", p["titulli"]), ("Totali", euro(p["totali"])),
+              ("Marrësi", "E ka nënshkruar" if p["nenshkruar"] else "Pa nënshkrim digjital"), ("Gjurma", fat.gjurma(f))]
+        trupi = "<h1>Fatura është<br>e vërtetë.</h1><dl>" + "".join(f"<div><dt>{a}<dd>{html.escape(b)}</div>" for a, b in rr) + "</dl><p>Krahasoje gjurmën, numrin dhe totalin me letrën që ke në dorë.</p>"
+    else:
+        trupi = "<h1>Kjo faturë<br>nuk ekziston.</h1><p>Kontrollo adresën ose na telefono: +383 46 998 000.</p>"
+    g = "M" + "L".join(f"{a} {b}" for a, b in fat.SHENJA_G) + "Z"
+    return HTMLResponse(f"""<!doctype html><html lang=sq><meta charset=utf-8><meta name=viewport content="width=device-width"><meta name=robots content=noindex><title>Verifikimi i faturës, Gjithçka nga Kina</title>
+<style>*{{box-sizing:border-box;margin:0}}body{{font:17px/1.45 system-ui,sans-serif;color:#111;background:#f0f1ec;min-height:100vh}}header{{background:{'#d1fe03' if f else '#111'};color:{'#111' if f else '#fff'};padding:28px 24px 34px}}header svg{{height:44px;display:block;margin-bottom:44px}}main{{max-width:560px;margin:auto}}h1{{font-size:clamp(38px,11vw,60px);line-height:.98;font-weight:900;letter-spacing:-.04em}}dl{{padding:14px 24px}}dl div{{display:flex;justify-content:space-between;gap:20px;padding:13px 0;border-bottom:1.5px solid #d9dad3}}dt{{color:#55564f}}dd{{font-weight:700;text-align:right}}main>p{{padding:6px 24px 40px;color:#55564f}}</style>
+<header><div style="max-width:560px;margin:auto"><svg viewBox="10 10 308 340"><path fill="{'#1c3aff' if f else '#d1fe03'}" d="{g}"/></svg>{trupi.split('</h1>')[0]}</h1></div></header><main>{trupi.split('</h1>')[1]}</main>""", 200 if f else 404)
 
 
 # ---------- telefonat ----------
@@ -617,4 +752,4 @@ def privatesia():
 <p>Ruajmë vetëm çka na duhet për porosinë: emrin, telefonin, qytetin, modelin e telefonit, foton dhe përshkrimin e produktit. Pajisja merr një numër të rastit që ta njohim si të njëjtin klient. Nuk ka llogari, reklama ose gjurmim.</p>
 <p>Kush e ka kodin e porosisë sheh vetëm produktin dhe ku ndodhet, jo të dhënat tuaja.</p>
 <p>Të dhënat i sheh vetëm ekipi i Gjithçka nga Kina dhe nuk shiten.</p>
-<p>Kërkesën e fshin vetë në aplikacion, te ekrani i porosisë. Gjatë transportit fshihet pasi të mbërrijë malli. Për pyetje: +383 46 998 000.</p>"""
+<p>Kërkesën e fshin vetë në aplikacion, te ekrani i porosisë. Gjatë transportit fshihet pasi të mbërrijë malli. Fatura ruhet te shitësi edhe pasi ta fshish porosinë, sepse kërkohet për kontabilitet. Për pyetje: +383 46 998 000.</p>"""

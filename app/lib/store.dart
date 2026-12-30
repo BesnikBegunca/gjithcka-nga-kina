@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -105,6 +107,28 @@ class Oferta {
   Map<String, dynamic> toJson() => {'price': price, 'city': city, 'supplier': supplier};
 }
 
+class Fatura {
+  Fatura.fromJson(Map<String, dynamic> j)
+      : nr = j['nr'] as String,
+        data = j['data'] as String,
+        kodi = j['kodi'] as String? ?? '',
+        klienti = j['klienti'] as String? ?? '',
+        titulli = j['titulli'] as String? ?? '',
+        totali = j['totali'] as int? ?? 0,
+        nenshkruar = j['nenshkruar'] == true;
+  final String nr, data, kodi, klienti, titulli;
+  final int totali;
+  final bool nenshkruar;
+}
+
+/// Të dhënat e shitësit që dalin në faturë.
+class Biznesi {
+  const Biznesi({this.emri = 'Gjithçka nga Kina', this.nui = '', this.adresa = '', this.llogaria = ''});
+  Biznesi.fromJson(Map<String, dynamic> j) : this(emri: j['emri'] as String, nui: j['nui'] as String? ?? '', adresa: j['adresa'] as String? ?? '', llogaria: j['llogaria'] as String? ?? '');
+  final String emri, nui, adresa, llogaria;
+  Map<String, dynamic> toJson() => {'emri': emri, 'nui': nui, 'adresa': adresa, 'llogaria': llogaria};
+}
+
 class Kerkesa {
   Kerkesa.fromJson(Map<String, dynamic> j)
       : nr = j['nr'] as int,
@@ -129,6 +153,7 @@ class Kerkesa {
         kodi = j['kodi'] as String? ?? '',
         klienti = j['klienti'] as String? ?? '',
         pajisja = j['pajisja'] as String? ?? '',
+        fatura = j['fatura'] == null ? null : Fatura.fromJson(Map<String, dynamic>.from(j['fatura'] as Map)),
         dates = Map<String, String>.from(j['dates'] as Map? ?? {});
 
   static String? url(String? p) => p != null && p.startsWith('/') ? '$api$p' : p;
@@ -152,6 +177,7 @@ class Kerkesa {
   final List<Oferta> offers;
   final int? chosen;
   final Map<String, String> dates;
+  final Fatura? fatura;
 
   int get meELira {
     var b = 0;
@@ -210,6 +236,16 @@ abstract class Depo {
   Future<Kerkesa> shenimi(int nr, String text);
   Future<Kerkesa> arrin(int nr, String data);
   Future<void> pajisja(Map<String, dynamic> p);
+
+  /// Krijon faturën ose i shton nënshkrimin e marrësit.
+  Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []});
+  Future<List<Fatura>> faturat();
+
+  /// [lloji] është "pdf" ose "png".
+  Future<Uint8List> faturaEkipit(String fnr, String lloji);
+  Future<Uint8List> faturaKlientit(int nr, String token, String lloji);
+  Future<Biznesi> biznesi();
+  Future<void> ruajBiznesin(Biznesi b);
 }
 
 class ServerDepo implements Depo {
@@ -306,6 +342,34 @@ class ServerDepo implements Depo {
   Future<Kerkesa> arrin(int nr, String d) async => _k(await _send('PUT', '/ekipi/kerkesat/$nr/arrin', ekipi: true, body: {'data': d}));
   @override
   Future<void> pajisja(Map<String, dynamic> p) => _send('POST', '/pajisja', ekipi: hyre, body: p);
+
+  @override
+  Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []}) async => _k(await _send('POST', '/ekipi/kerkesat/$nr/fatura', ekipi: true, body: {
+        'emri': emri,
+        'vijat': [for (final v in vijat) [for (final p in v) [p.dx, p.dy]]],
+      }));
+  @override
+  Future<List<Fatura>> faturat() async => [for (final f in await _send('GET', '/ekipi/faturat', ekipi: true) as List) Fatura.fromJson(f as Map<String, dynamic>)];
+
+  Future<Uint8List> _skedari(String path, Map<String, String> h) async {
+    final http.Response a;
+    try {
+      a = await _c.get(Uri.parse('$api$path'), headers: h).timeout(const Duration(seconds: 40));
+    } on Exception {
+      throw Gabim('Nuk ka lidhje. Kontrollo internetin dhe provo përsëri.');
+    }
+    if (a.statusCode != 200) throw Gabim(a.statusCode == 404 ? 'Fatura nuk u gjet.' : 'Diçka shkoi keq. Provo përsëri.', a.statusCode);
+    return a.bodyBytes;
+  }
+
+  @override
+  Future<Uint8List> faturaEkipit(String fnr, String lloji) => _skedari('/ekipi/faturat/$fnr.$lloji', {'Authorization': 'Bearer ${prefs.getString('ekipi') ?? ''}'});
+  @override
+  Future<Uint8List> faturaKlientit(int nr, String token, String lloji) => _skedari('/kerkesat/$nr/fatura.$lloji', {'X-Token': token});
+  @override
+  Future<Biznesi> biznesi() async => Biznesi.fromJson(await _send('GET', '/ekipi/biznesi', ekipi: true) as Map<String, dynamic>);
+  @override
+  Future<void> ruajBiznesin(Biznesi b) => _send('PUT', '/ekipi/biznesi', ekipi: true, body: b.toJson());
 }
 
 /// Të njëjtat rregulla si serveri, por gjithçka rri në këtë pajisje.
@@ -467,6 +531,41 @@ class ProveDepo implements Depo {
 
   @override
   Future<void> pajisja(Map<String, dynamic> p) async {}
+
+  @override
+  Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []}) async {
+    final m = _m(nr), k = Kerkesa.fromJson(m), f = m['fatura'] as Map?;
+    if (k.status != 'delivered') throw Gabim('Fatura bëhet kur malli të jetë dorëzuar.');
+    if (f?['nenshkruar'] == true) throw Gabim('Fatura është nënshkruar tashmë.');
+    final data = f?['data'] as String? ?? DateTime.now().toIso8601String();
+    m['fatura'] = <String, dynamic>{
+      'nr': f?['nr'] ?? '${data.substring(0, 4)}-${'${_all.where((x) => x['fatura'] != null).length + 1}'.padLeft(4, '0')}', //
+      'data': data, 'kodi': k.kodi, 'klienti': k.name, 'titulli': k.title, 'totali': k.total(), 'nenshkruar': vijat.isNotEmpty,
+    };
+    await _ruaj();
+    return Kerkesa.fromJson(m);
+  }
+
+  @override
+  Future<List<Fatura>> faturat() async => [for (final m in _all) if (m['fatura'] != null) Fatura.fromJson(Map<String, dynamic>.from(m['fatura'] as Map))];
+
+  // PDF-në e bën serveri; versioni prove e tregon një faturë shembull.
+  @override
+  Future<Uint8List> faturaEkipit(String fnr, String lloji) async {
+    final n = _all.any((m) => (m['fatura'] as Map?)?['nr'] == fnr && (m['fatura'] as Map)['nenshkruar'] == true);
+    return Uint8List.sublistView(await rootBundle.load('assets/shembull/fatura${n ? '-nenshkruar' : ''}.$lloji'));
+  }
+
+  @override
+  Future<Uint8List> faturaKlientit(int nr, String token, String lloji) => faturaEkipit((_m(nr)['fatura'] as Map?)?['nr'] as String? ?? '', lloji);
+  @override
+  Future<Biznesi> biznesi() async {
+    final s = prefs.getString('prove_biznesi');
+    return s == null ? const Biznesi() : Biznesi.fromJson(jsonDecode(s) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> ruajBiznesin(Biznesi b) => prefs.setString('prove_biznesi', jsonEncode(b.toJson()));
 }
 
 /// Gjendja e aplikacionit për klientin: kërkesat e veta dhe të dhënat që mos t'i shkruajë dy herë.
@@ -531,6 +630,8 @@ class Klienti extends ChangeNotifier {
     await depo.prano(nr, _token(nr), i);
     await rifresko();
   }
+
+  Future<Uint8List> fatura(int nr, String lloji) => depo.faturaKlientit(nr, _token(nr), lloji);
 
   Future<void> fshi(int nr) async {
     await depo.fshi(nr, _token(nr));
