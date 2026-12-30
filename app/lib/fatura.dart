@@ -36,7 +36,12 @@ class _FaturaFaqjaState extends State<FaturaFaqja> {
   Future<void> _foto() async {
     try {
       final b = await widget.merr('png');
-      if (mounted) setState(() => (foto, gabim) = (b, null));
+      if (mounted) {
+        setState(() {
+          foto = b;
+          gabim = null;
+        });
+      }
     } on Gabim catch (e) {
       if (mounted) setState(() => gabim = e);
     }
@@ -225,7 +230,12 @@ class _FaturatState extends State<Faturat> {
   Future<void> _merr() async {
     try {
       final x = await klienti.depo.faturat();
-      if (mounted) setState(() => (l, gabim) = (x, null));
+      if (mounted) {
+        setState(() {
+          l = x;
+          gabim = null;
+        });
+      }
     } on Gabim catch (e) {
       if (mounted) setState(() => gabim = e);
     }
