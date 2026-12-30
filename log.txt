@@ -1,0 +1,6 @@
+
+::group::✅ Passing tests
+✅ regjistrimi
+::endgroup::
+
+🎉 1 test passed.
