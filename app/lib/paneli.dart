@@ -105,7 +105,11 @@ class _PaneliState extends State<Paneli> {
   Future<void> _merr() async {
     try {
       final l = await klienti.depo.lista();
-      if (mounted) setState(() => (krejt, gabim) = (l, null));
+      if (!mounted) return;
+      setState(() {
+        krejt = l;
+        gabim = null;
+      });
     } on Gabim catch (e) {
       if (!mounted) return;
       if (e.kodi == 401) return widget.onDil();
@@ -175,7 +179,10 @@ class _PaneliState extends State<Paneli> {
                 child: Material(
                   color: i == pjesa ? lime : blue,
                   child: InkWell(
-                    onTap: () => setState(() => (pjesa, hapur) = (i, null)),
+                    onTap: () => setState(() {
+                      pjesa = i;
+                      hapur = null;
+                    }),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
                       child: Row(children: [
