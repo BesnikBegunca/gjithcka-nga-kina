@@ -46,6 +46,8 @@ ThemeData tema() => ThemeData(
         enabledBorder: const UnderlineInputBorder(borderSide: BorderSide(width: 2.5)),
         focusedBorder: const UnderlineInputBorder(borderSide: BorderSide(width: 2.5, color: blue)),
       ),
+      datePickerTheme: DatePickerThemeData(
+          backgroundColor: Colors.white, surfaceTintColor: Colors.white, shape: const RoundedRectangleBorder(), headerHeadlineStyle: titull(30), headerHelpStyle: ts(15, w: 600)),
       dialogTheme: const DialogThemeData(backgroundColor: Colors.white, shape: RoundedRectangleBorder()),
       snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, contentTextStyle: ts(16, c: Colors.white), behavior: SnackBarBehavior.floating, shape: const RoundedRectangleBorder()),

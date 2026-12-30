@@ -463,7 +463,7 @@ class _DetajetState extends State<Detajet> {
       initialDate: d != null && !d.isBefore(sot) ? d : sot.add(const Duration(days: 30)),
       firstDate: sot,
       lastDate: sot.add(const Duration(days: 365)),
-      helpText: 'Kur pritet malli në Kosovë?',
+      helpText: 'Kur pritet?',
     );
     if (x != null) await _bej(() => klienti.depo.arrin(k.nr, x.toIso8601String().substring(0, 10)), 'Klienti e sheh sa ditë kanë mbetur.');
   }
