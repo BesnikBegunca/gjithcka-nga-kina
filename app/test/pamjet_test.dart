@@ -353,6 +353,8 @@ void main() {
     await foto(t, 'tel-10-paneli-detajet');
     await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Produktet'), 120, scrollable: find.byType(Scrollable).last);
+    await t.pumpAndSettle();
     await t.tap(find.text('Produktet'));
     await t.pumpAndSettle();
     await foto(t, 'tel-11-paneli-produktet');
