@@ -301,7 +301,7 @@ class _KerkesaReState extends State<KerkesaRe> {
     for (final k in ['link', 'note']) k: TextEditingController(),
     for (final k in ['name', 'phone', 'city']) k: TextEditingController(text: widget.ekipi ? '' : klienti.prefs.getString('k_$k')),
   };
-  late bool biz = !widget.ekipi && klienti.prefs.getBool('k_biz') ?? false;
+  late bool biz = !widget.ekipi && (klienti.prefs.getBool('k_biz') ?? false);
   bool kontejner = false, busy = false;
 
   @override
