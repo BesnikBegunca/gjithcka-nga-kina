@@ -146,7 +146,7 @@ class Ballina extends StatelessWidget {
         color: blue,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(
-            height: (w * .82).clamp(300, 420),
+            height: (w * .92).clamp(320, 440),
             child: Stack(children: [
               Positioned(right: -6, bottom: 8, width: (w * .68).clamp(240, 380), child: const Foto('assets/foto/kolltuk.png')),
               Positioned(
@@ -356,12 +356,12 @@ class _KerkesaReState extends State<KerkesaRe> {
                     ? Image.memory(foto!, fit: BoxFit.contain, semanticLabel: 'Fotoja e produktit')
                     : a != null
                         ? Padding(padding: const EdgeInsets.all(12), child: Foto(a.foto, fit: BoxFit.contain))
-                        : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        : FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                             const Icon(Icons.add_a_photo_outlined, size: 44, color: blue),
                             const SizedBox(height: 10),
                             Text('Shto foton e produktit', style: ts(19, w: 750)),
                             Text('E kërkojmë edhe pa link', style: ts(16, c: mut)),
-                          ]),
+                          ])),
               ),
             ),
           ),
@@ -409,7 +409,9 @@ class _KerkesaReState extends State<KerkesaRe> {
 class Porosite extends StatelessWidget {
   const Porosite({super.key});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: klienti, builder: (context, _) => _lista(context));
+
+  Widget _lista(BuildContext context) {
     final l = klienti.miat;
     return RefreshIndicator(
       color: blue,
@@ -593,7 +595,7 @@ class _PorosiaState extends State<Porosia> {
 
   Widget _depo(Kerkesa k) => Container(
         color: Colors.white,
-        height: 116,
+        constraints: const BoxConstraints(minHeight: 116),
         child: Row(children: [
           Container(width: 126, height: 116, color: blue, padding: k.depotPhoto!.startsWith('assets/') ? const EdgeInsets.all(8) : EdgeInsets.zero, child: Foto(k.depotPhoto, label: 'Foto nga depoja')),
           const SizedBox(width: 14),

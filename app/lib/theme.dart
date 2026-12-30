@@ -267,8 +267,8 @@ class Gjendja extends StatelessWidget {
       _ => (hair, ink),
     };
     return Container(
-      color: bg,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: bg, border: Border.all(width: 1.5, color: status == 'new' && !klient ? ink : bg)),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       child: Text(klient ? const {'new': 'U dërgua', 'offered': 'Erdhi oferta', 'accepted': 'E pranove'}[status] ?? emri(status) : emri(status), style: ts(14, w: 750, c: fg, h: 1.2)),
     );
   }
@@ -276,7 +276,7 @@ class Gjendja extends StatelessWidget {
 
 void njofto(BuildContext context, Object msg) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text('$msg')));
+  ..showSnackBar(SnackBar(content: Text('$msg'), width: MediaQuery.sizeOf(context).width > 700 ? 460 : null));
 
 Future<bool> pyet(BuildContext context, String t, String body, String yes) async =>
     await showDialog<bool>(
