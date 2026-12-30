@@ -41,7 +41,7 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Përgatit dhe ndërto
         run: |
-          flutter create --org com.besnikbegunca --project-name gjithcka --platforms=$P .
+          flutter create --org com.besnikbegunca --project-name gjithcka --platforms=ios,android,macos,windows .
           rm -f test/widget_test.dart
           dart run tool/setup.dart
           flutter pub get
