@@ -338,7 +338,7 @@ class _CilesimetState extends State<Cilesimet> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
           child: ListView(children: [
-            _kuti('Kontakti në aplikacion', [_f(tel, 'Telefoni'), _f(insta, 'Instagrami'), Buton('Ruaj kontaktin', h: 52, icon: null, busy: busy, onTap: _kontakti)]),
+            _kuti('Kontakti në aplikacion', [_f(tel, 'Telefoni dhe WhatsApp'), _f(insta, 'Instagrami'), Buton('Ruaj kontaktin', h: 52, icon: null, busy: busy, onTap: _kontakti)]),
             _kuti('Fjalëkalimi i ekipit', [
               if (klienti.depo.prove)
                 Text("Versioni prove s'ka fjalëkalim.", style: ts(17))

@@ -29,7 +29,7 @@ void main() {
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>
-	<array><string>tel</string><string>https</string></array>
+	<array><string>tel</string><string>https</string><string>whatsapp</string></array>
 ''', 'NSCameraUsageDescription')
           .replaceFirst(RegExp(r'<key>UISupportedInterfaceOrientations</key>\s*<array>.*?</array>', dotAll: true),
               '<key>UISupportedInterfaceOrientations</key>\n\t<array>\n\t\t<string>UIInterfaceOrientationPortrait</string>\n\t</array>')

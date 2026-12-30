@@ -68,6 +68,12 @@ void main() {
     expect(numri(klienti.dyqani.telefoni), '+383 44 111 222');
   });
 
+  test('numri për WhatsApp', () {
+    for (final t in ['+383 46 998 000', '0038346998000', '046 998 000', '+38346998000']) {
+      expect(numriWhatsApp(t), '38346998000');
+    }
+  });
+
   test('fotoja zvogëlohet në JPG', () {
     final b = zvogelo(img.encodePng(img.Image(width: 3000, height: 1500, numChannels: 4)))!;
     final i = img.decodeJpg(b)!;

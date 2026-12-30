@@ -83,6 +83,20 @@ void main() {
     expect(find.text('Tavolinë druri'), findsOneWidget);
   });
 
+  testWidgets('telefoni: WhatsApp hapet me numrin e tyre', (t) async {
+    final hapur = <String>[];
+    const k = MethodChannel('plugins.flutter.io/url_launcher');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(k, (c) async {
+      hapur.add((c.arguments as Map)['url'] as String);
+      return true;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(k, null));
+    await hap(t, tel, const Kreu());
+    await t.tap(find.text('WhatsApp'));
+    await t.pumpAndSettle();
+    expect(hapur.single, startsWith('whatsapp://send?phone=38346998000&text='));
+  });
+
   testWidgets('telefoni: oferta pranohet', (t) async {
     await hap(t, tel, const Porosia(145));
     await foto(t, 'tel-5-oferta');

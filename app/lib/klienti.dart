@@ -53,6 +53,24 @@ Future<void> hapLink(BuildContext context, String u) async {
   if (!ok && context.mounted) njofto(context, u.startsWith('tel:') ? 'Na telefono: ${numri(klienti.dyqani.telefoni)}' : 'Linku nuk u hap.');
 }
 
+/// "+383 46 998 000", "0038346…" ose "046 998 000" → "38346998000", siç e do WhatsApp-i.
+String numriWhatsApp(String t) {
+  final d = t.replaceAll(RegExp(r'\D'), '');
+  if (d.startsWith('00')) return d.substring(2);
+  return d.startsWith('0') ? '383${d.substring(1)}' : d;
+}
+
+/// E hap bisedën drejt në aplikacionin WhatsApp; kur s'është i instaluar, hapet faqja wa.me.
+Future<void> hapWhatsApp(BuildContext context, [String teksti = 'Përshëndetje, po ju shkruaj nga aplikacioni.']) async {
+  final nr = numriWhatsApp(klienti.dyqani.telefoni), t = Uri.encodeComponent(teksti);
+  try {
+    if (await launchUrl(Uri.parse('whatsapp://send?phone=$nr&text=$t'), mode: LaunchMode.externalApplication)) return;
+  } on Exception {
+    // Provohet faqja më poshtë.
+  }
+  if (context.mounted) await hapLink(context, 'https://wa.me/$nr?text=$t');
+}
+
 void shko(BuildContext context, Widget w) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => w));
 
 // ---------- kreu me skedat ----------
@@ -126,6 +144,7 @@ class _KreuState extends State<Kreu> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  _tab(-1, Icons.whatsapp, 'WhatsApp', onTap: () => hapWhatsApp(context)),
                   _tab(2, Icons.person_outline_sharp, 'Unë'),
                 ]),
               ),
@@ -134,16 +153,16 @@ class _KreuState extends State<Kreu> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _tab(int i, IconData ic, String t, {int badge = 0}) => Expanded(
+  Widget _tab(int i, IconData ic, String t, {int badge = 0, VoidCallback? onTap}) => Expanded(
         child: Semantics(
           selected: at == i,
           button: true,
           child: InkWell(
-            onTap: () => setState(() => at = i),
+            onTap: onTap ?? () => setState(() => at = i),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Badge(isLabelVisible: badge > 0, label: Text('$badge'), backgroundColor: blue, child: Icon(ic, size: 26, color: at == i ? blue : mut)),
               const SizedBox(height: 3),
-              Text(t, textScaler: TextScaler.noScaling, style: ts(13, w: 650, c: at == i ? blue : mut, h: 1.1)),
+              Text(t, maxLines: 1, softWrap: false, textScaler: TextScaler.noScaling, style: ts(13, w: 650, c: at == i ? blue : mut, h: 1.1)),
             ]),
           ),
         ),
@@ -557,6 +576,21 @@ class _PorosiaState extends State<Porosia> {
                   _totali(k, at),
                 ],
                 const SizedBox(height: 8),
+                Material(
+                  color: Colors.white,
+                  child: InkWell(
+                    onTap: () => hapWhatsApp(context, 'Përshëndetje, po ju shkruaj për ${ndjekje ? 'porosinë' : 'kërkesën'} ${k.nr}, ${k.title}.'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                      child: Row(children: [
+                        const Icon(Icons.whatsapp, size: 26, color: blue),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text('Pyet në WhatsApp', style: ts(18, w: 750, ls: -.01))),
+                        const Icon(Icons.north_east_sharp, size: 22),
+                      ]),
+                    ),
+                  ),
+                ),
                 Row(children: [
                   Link('Na telefono', onTap: () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
                   const Spacer(),
@@ -712,6 +746,7 @@ class Une extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
       Text('Unë', style: titull(44)),
       const SizedBox(height: 16),
+      r(Icons.whatsapp, 'Shkruaj në WhatsApp', () => hapWhatsApp(context)),
       r(Icons.call_outlined, numri(klienti.dyqani.telefoni), () => hapLink(context, 'tel:${klienti.dyqani.telefoni}')),
       r(Icons.alternate_email_sharp, '${klienti.dyqani.instagram} në Instagram', () => hapLink(context, 'https://www.instagram.com/${klienti.dyqani.instagram}/')),
       if (!klienti.depo.prove) r(Icons.lock_outline_sharp, 'Privatësia', () => hapLink(context, '$api/privatesia')),
