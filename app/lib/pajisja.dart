@@ -16,7 +16,10 @@ String pajisjaId(SharedPreferences p) {
 }
 
 /// "iPhone 15 Pro, iOS 26.1" ose "Samsung SM-S918B, Android 16".
-Future<String> pajisjaEmri() async {
+/// Vetëm informatë për ekipin: kur nuk lexohet, kërkesa dërgohet njësoj.
+Future<String> pajisjaEmri() => _lexo().timeout(const Duration(seconds: 2), onTimeout: () => '');
+
+Future<String> _lexo() async {
   try {
     final d = DeviceInfoPlugin();
     switch (defaultTargetPlatform) {

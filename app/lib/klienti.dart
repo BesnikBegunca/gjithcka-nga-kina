@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'animacione.dart';
 import 'njoftimet.dart';
 import 'paneli.dart';
 import 'store.dart';
@@ -380,9 +381,12 @@ class _KerkesaReState extends State<KerkesaRe> {
         await klienti.prefs.setString('k_$k', v[k]!);
       }
       await klienti.prefs.setBool('k_biz', biz);
-      await klienti.dergo(k, foto);
+      final nr = await klienti.dergo(k, foto);
       if (!mounted) return;
-      njofto(context, 'Kërkesa u dërgua. Ofertën e gjen te Porositë.');
+      unawaited(HapticFeedback.mediumImpact());
+      final kodi = klienti.miat.where((x) => x.nr == nr).firstOrNull?.kodi ?? '';
+      await showDialog<void>(context: context, builder: (_) => UDergua(kodi.isEmpty ? 'Nr. $nr' : kodi));
+      if (!mounted) return;
       Navigator.pop(context, true);
       // Tash ka kuptim me pyet: oferta vjen më vonë, kur aplikacioni është i mbyllur.
       if (Njoftimet.i.gjendja.value == 'papyetur') await Njoftimet.i.lejo();
@@ -392,6 +396,11 @@ class _KerkesaReState extends State<KerkesaRe> {
       njofto(context, e);
     }
   }
+
+  static const _ikonat = {
+    'title': Icons.search_sharp, 'link': Icons.link_sharp, 'qty': Icons.tag_sharp, 'note': Icons.edit_note_sharp, //
+    'name': Icons.person_outline_sharp, 'mbiemri': Icons.badge_outlined, 'phone': Icons.call_outlined, 'city': Icons.location_on_outlined,
+  };
 
   Widget _f(String k, String l, {TextInputType? t, String? Function(String)? v, int lines = 1, bool auto = false, String? hint, Iterable<String>? fill}) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -407,7 +416,7 @@ class _KerkesaReState extends State<KerkesaRe> {
           textInputAction: lines == 1 ? TextInputAction.next : null,
           inputFormatters: k == 'qty' ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)] : null,
           style: ts(18, w: 650),
-          decoration: InputDecoration(labelText: l, hintText: hint),
+          decoration: InputDecoration(labelText: l, hintText: hint, prefixIcon: Icon(_ikonat[k], color: blue)),
           validator: (x) => v?.call((x ?? '').trim()),
         ),
       );
@@ -456,9 +465,9 @@ class _KerkesaReState extends State<KerkesaRe> {
             _f('link', 'Linku (nëse e ke)',
                 t: TextInputType.url, auto: widget.meLink, hint: 'https://', v: (s) => s.isNotEmpty && !RegExp(r'^https?://\S+\.\S+').hasMatch(s) ? 'Linku duhet të fillojë me https://' : null),
           _f('qty', 'Sa copë?', t: TextInputType.number, v: (s) => (int.tryParse(s) ?? 0) < 1 ? 'Shkruaj sa copë të duhen.' : null),
-          Segment(const ['Për shtëpi', 'Për biznes'], at: biz ? 1 : 0, onChanged: (i) => setState(() => biz = i == 1)),
+          Segment(const ['Për shtëpi', 'Për biznes'], ikonat: const [Icons.home_outlined, Icons.storefront_outlined], at: biz ? 1 : 0, onChanged: (i) => setState(() => biz = i == 1)),
           const SizedBox(height: 10),
-          Segment(const ['Pako', 'Kontejner'], at: kontejner ? 1 : 0, onChanged: (i) => setState(() => kontejner = i == 1)),
+          Segment(const ['Pako', 'Kontejner'], ikonat: const [Icons.inventory_2_outlined, Icons.directions_boat_outlined], at: kontejner ? 1 : 0, onChanged: (i) => setState(() => kontejner = i == 1)),
           const SizedBox(height: 12),
           _f('note', 'Madhësia, ngjyra ose diçka tjetër', lines: 2),
           const SizedBox(height: 10),
@@ -505,8 +514,11 @@ class Porosite extends StatelessWidget {
             padding: const EdgeInsets.all(18),
             child: Text("Ende s'ke dërguar asgjë. Bëj një foto të produktit që e do dhe oferta të vjen këtu.", style: ts(17)),
           ),
-        for (final k in l)
-          Padding(
+        for (final (i, k) in l.indexed)
+          Hyrje(
+            key: ValueKey(k.nr),
+            radha: i,
+            child: Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(
               color: Colors.white,
@@ -527,7 +539,7 @@ class Porosite extends StatelessWidget {
                 ]),
               ),
             ),
-          ),
+          )),
       ]),
     );
   }
@@ -577,7 +589,7 @@ class _PorosiaState extends State<Porosia> {
               color: blue,
               onRefresh: klienti.rifresko,
               child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
-                if (ndjekje) ...[const Etiketa(), if (k.dite != null) DitetDeri(k), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
+                if (ndjekje) ...[const Etiketa(), Rruga(k), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
                 if (!ndjekje) Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
                 const SizedBox(height: 12),
                 Text(k.title, style: ts(23, w: 850, ls: -.02, h: 1.15)),
@@ -590,7 +602,7 @@ class _PorosiaState extends State<Porosia> {
                 if (k.status == 'accepted') _kuti('E pranove ofertën', 'Të telefonojmë në ${k.phone} për pagesën, pastaj porosia niset.'),
                 if (k.offers.isNotEmpty) ...[
                   if (k.status == 'offered' && k.offers.length > 1)
-                    for (final (i, o) in k.offers.indexed) _oferta(k, i, o, i == at),
+                    for (final (i, o) in k.offers.indexed) Hyrje(radha: i * 2, child: _oferta(k, i, o, i == at)),
                   _totali(k, at),
                 ],
                 const SizedBox(height: 8),
@@ -650,6 +662,8 @@ class _PorosiaState extends State<Porosia> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(children: [
+                  Icon(on ? Icons.check_box_sharp : Icons.check_box_outline_blank_sharp, color: on ? lime : ink),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('Furnitori ${'ABCDE'[i]}', style: ts(19, w: 750, c: on ? Colors.white : ink)),
@@ -682,7 +696,7 @@ class _PorosiaState extends State<Porosia> {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Totali në Kosovë', style: ts(17, w: 650, c: Colors.white)),
-          FittedBox(child: Text(euro(k.total(at)), textScaler: TextScaler.noScaling, style: titull(80, c: lime))),
+          FittedBox(child: EuroQeRritet(k.total(at), style: titull(80, c: lime))),
         ]),
       ),
     ]);
@@ -703,21 +717,6 @@ Widget fotoNgaDepoja(Kerkesa k) => Container(
           ])),
         ]),
       );
-
-class DitetDeri extends StatelessWidget {
-  const DitetDeri(this.k, {super.key});
-  final Kerkesa k;
-  @override
-  Widget build(BuildContext context) => Container(
-        color: blue,
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(k.dite == 1 ? '1 ditë' : '${k.dite} ditë', style: titull(40, c: lime)),
-          const SizedBox(width: 12),
-          Expanded(child: Text('deri në Kosovë, rreth ${dita(k.arrin)}', style: ts(16, w: 600, c: Colors.white))),
-        ]),
-      );
-}
 
 /// Kodi i porosisë me kopjim. Kush e ka, sheh ku është malli.
 class KodiPorosise extends StatelessWidget {
@@ -774,7 +773,7 @@ class _GjurmoMeKodState extends State<GjurmoMeKod> {
     FocusScope.of(context).unfocus();
     setState(() => busy = true);
     try {
-      final k = await klienti.depo.gjurmo(c.text);
+      final k = await Verifikimi.hap(context, c.text.trim());
       if (mounted) shko(context, Gjurmimi(k));
     } on Gabim catch (e) {
       if (mounted) njofto(context, e);
@@ -794,9 +793,16 @@ class _GjurmoMeKodState extends State<GjurmoMeKod> {
         decoration: InputDecoration(
           labelText: 'Ku është porosia? Shkruaj kodin',
           hintText: 'GK-',
-          suffixIcon: busy
-              ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 3, color: blue)))
-              : IconButton(tooltip: 'Gjeje porosinë', onPressed: _gjej, icon: const Icon(Icons.search_sharp, color: blue)),
+          prefixIcon: const Icon(Icons.qr_code_scanner_sharp, color: blue),
+          suffixIcon: Padding(
+            padding: const EdgeInsets.all(7),
+            child: IconButton.filled(
+              tooltip: 'Gjeje porosinë',
+              onPressed: _gjej,
+              style: IconButton.styleFrom(backgroundColor: lime, foregroundColor: ink, minimumSize: const Size(46, 46), shape: const RoundedRectangleBorder()),
+              icon: const Icon(Icons.arrow_forward_sharp),
+            ),
+          ),
         ),
       );
 }
@@ -814,19 +820,23 @@ class Gjurmimi extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
-            if (rruges) ...[const Etiketa(), if (k.dite != null) DitetDeri(k), Ndjekja(k), if (k.depotPhoto != null) fotoNgaDepoja(k)] else ...[
+            if (rruges) ...[const Etiketa(), Rruga(k), Ndjekja(k), if (k.depotPhoto != null) fotoNgaDepoja(k)] else ...[
               Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
               Container(
                 color: blue,
                 padding: const EdgeInsets.all(18),
-                child: Text(
+                child: Row(children: [
+                  Container(width: 46, height: 46, color: lime, child: Icon(ikona(k.status), color: ink, size: 28)),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(
                     switch (k.status) {
                       'cancelled' => 'Kërkesa u anulua',
                       'accepted' => 'Oferta u pranua, pritet pagesa',
                       'offered' => 'Oferta është gati',
                       _ => 'Po e kërkojmë produktin',
                     },
-                    style: titull(30, c: lime)),
+                    style: titull(28, c: lime))),
+                ]),
               ),
             ],
             const SizedBox(height: 14),
@@ -840,42 +850,70 @@ class Gjurmimi extends StatelessWidget {
   }
 }
 
+/// Hapat me ikona. Vija mbushet nga lart poshtë dhe hapi i tashëm pulson pak.
 class Ndjekja extends StatelessWidget {
   const Ndjekja(this.k, {super.key});
   final Kerkesa k;
   @override
   Widget build(BuildContext context) {
-    final at = hapat.indexOf(k.status);
+    final at = hapat.indexOf(k.status), n = hapat.length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 20, 6, 6),
-      child: Column(children: [
-        for (final (i, h) in hapat.indexed)
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SizedBox(
-                width: 28,
-                child: Column(children: [
-                  Container(
-                    width: i == at ? 28 : 20,
-                    height: i == at ? 28 : 20,
-                    decoration: BoxDecoration(color: i < at ? ink : i == at ? blue : off, border: Border.all(width: 3, color: i < at ? ink : i == at ? blue : const Color(0xFF8B8C84))),
-                  ),
-                  if (i < hapat.length - 1) Expanded(child: Container(width: 3, color: i < at ? ink : const Color(0xFFC5C6BE))),
-                ]),
+      child: Rritje(
+        koha: const Duration(milliseconds: 1700),
+        kurba: Curves.linear,
+        builder: (context, v) => Column(children: [
+          for (final (i, h) in hapat.indexed) _hapi(i, h, at, n, Curves.easeOutCubic.transform(((v - i * .11) / .35).clamp(0, 1).toDouble()), v),
+        ]),
+      ),
+    );
+  }
+
+  Widget _hapi(int i, String h, int at, int n, double hyrja, double v) {
+    const m = 42.0;
+    // Dy pulsime pasi të ketë dalë lista.
+    final puls = i == at && v > .6 && v < 1 ? sin((v - .6) / .4 * pi * 2).abs() : 0.0;
+    return Opacity(
+      opacity: hyrja,
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: m,
+            child: Column(children: [
+              Container(
+                width: m,
+                height: m,
+                decoration: BoxDecoration(
+                  color: i < at ? ink : i == at ? blue : off,
+                  border: Border.all(width: 2.5, color: i < at ? ink : i == at ? blue : const Color(0xFF8B8C84)),
+                  boxShadow: puls > 0 ? [BoxShadow(color: blue.withValues(alpha: .35 * puls), spreadRadius: 9 * puls)] : null,
+                ),
+                child: Icon(i < at ? Icons.check_sharp : ikona(h), size: 24, color: i <= at ? lime : mut),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(emri(h), style: ts(i == at ? 22 : 18, w: i == at ? 850 : 700, c: i == at ? blue : i < at ? ink : mut, h: 1.2)),
-                    Text(i <= at ? dita(k.dates[h]) : 'Pritet', style: ts(15, c: mut)),
+              if (i < n - 1)
+                Expanded(
+                  child: Stack(alignment: Alignment.topCenter, children: [
+                    Container(width: 4, color: const Color(0xFFC5C6BE)),
+                    if (i < at) FractionallySizedBox(heightFactor: hyrja, child: Container(width: 4, color: ink)),
                   ]),
                 ),
-              ),
             ]),
           ),
-      ]),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Transform.translate(
+              offset: Offset(18 * (1 - hyrja), 0),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 22),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(emri(h), style: ts(i == at ? 22 : 18, w: i == at ? 850 : 700, c: i == at ? blue : i < at ? ink : mut, h: 1.2)),
+                  Text(i <= at ? dita(k.dates[h]) : 'Pritet', style: ts(15, c: mut)),
+                ]),
+              ),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

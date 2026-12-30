@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'animacione.dart';
 import 'store.dart';
 
 const blue = Color(0xFF1C3AFF);
@@ -99,6 +100,12 @@ class Logo extends StatelessWidget {
       );
 }
 
+class Barkodi extends StatelessWidget {
+  const Barkodi({super.key});
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: _Bar());
+}
+
 class _Bar extends CustomPainter {
   @override
   void paint(Canvas canvas, Size s) {
@@ -134,6 +141,15 @@ class _Arrow extends CustomPainter {
   bool shouldRepaint(_Arrow o) => o.c != c;
 }
 
+class _Zbulo extends CustomClipper<Rect> {
+  const _Zbulo(this.v);
+  final double v;
+  @override
+  Rect getClip(Size s) => Rect.fromLTWH(0, 0, s.width * v, s.height);
+  @override
+  bool shouldReclip(_Zbulo o) => o.v != v;
+}
+
 /// "CN → XK" me barkod, si te postimet.
 class Etiketa extends StatelessWidget {
   const Etiketa({super.key});
@@ -148,12 +164,20 @@ class Etiketa extends StatelessWidget {
             Row(children: [
               Text('CN', textScaler: TextScaler.noScaling, style: ts(42, w: 900, h: 1.15, ls: -.03)),
               const SizedBox(width: 10),
-              const Expanded(child: SizedBox(height: 32, child: CustomPaint(painter: _Arrow(ink, 7)))),
+              Expanded(
+                child: Rritje(
+                  koha: const Duration(milliseconds: 700),
+                  builder: (_, v) => Align(alignment: Alignment.centerLeft, child: FractionallySizedBox(widthFactor: .25 + .75 * v, child: const SizedBox(height: 32, child: CustomPaint(painter: _Arrow(ink, 7))))),
+                ),
+              ),
               const SizedBox(width: 10),
               Text('XK', textScaler: TextScaler.noScaling, style: ts(42, w: 900, h: 1.15, ls: -.03)),
             ]),
             const SizedBox(height: 8),
-            SizedBox(height: 40, width: double.infinity, child: CustomPaint(painter: _Bar())),
+            Rritje(
+              koha: const Duration(milliseconds: 900),
+              builder: (_, v) => ClipRect(child: Align(alignment: Alignment.centerLeft, widthFactor: 1, child: ClipRect(clipper: _Zbulo(v), child: SizedBox(height: 40, width: double.infinity, child: CustomPaint(painter: _Bar()))))),
+            ),
           ]),
         ),
       );
@@ -204,8 +228,9 @@ class Link extends StatelessWidget {
 }
 
 class Segment extends StatelessWidget {
-  const Segment(this.items, {super.key, required this.at, required this.onChanged});
+  const Segment(this.items, {super.key, required this.at, required this.onChanged, this.ikonat});
   final List<String> items;
+  final List<IconData>? ikonat;
   final int at;
   final ValueChanged<int> onChanged;
   @override
@@ -217,11 +242,21 @@ class Segment extends StatelessWidget {
               child: Semantics(
                 button: true,
                 selected: i == at,
-                child: Material(
-                  color: i == at ? ink : off,
-                  child: InkWell(
-                    onTap: () => onChanged(i),
-                    child: SizedBox(height: 48, child: Center(child: Text(t, style: ts(17, w: 750, c: i == at ? Colors.white : ink)))),
+                child: InkWell(
+                  onTap: () => onChanged(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    color: i == at ? ink : off,
+                    height: 50,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(children: [
+                        if (ikonat != null) ...[Icon(ikonat![i], size: 21, color: i == at ? lime : blue), const SizedBox(width: 8)],
+                        Text(t, style: ts(17, w: 750, c: i == at ? Colors.white : ink)),
+                      ]),
+                    ),
                   ),
                 ),
               ),
@@ -271,7 +306,11 @@ class Gjendja extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(color: bg, border: Border.all(width: 1.5, color: status == 'new' && !klient ? ink : bg)),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      child: Text(klient ? const {'new': 'U dërgua', 'offered': 'Erdhi oferta', 'accepted': 'E pranove'}[status] ?? emri(status) : emri(status), style: ts(14, w: 750, c: fg, h: 1.2)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(ikona(status), size: 16, color: fg),
+        const SizedBox(width: 6),
+        Text(klient ? const {'new': 'U dërgua', 'offered': 'Erdhi oferta', 'accepted': 'E pranove'}[status] ?? emri(status) : emri(status), style: ts(14, w: 750, c: fg, h: 1.2)),
+      ]),
     );
   }
 }

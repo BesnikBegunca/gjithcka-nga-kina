@@ -79,6 +79,10 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('title')), 'Tavolinë druri');
     await t.tap(find.text('Dërgo kërkesën'));
     await t.pumpAndSettle();
+    expect(find.text('Kërkesa u nis.'), findsOneWidget);
+    await foto(t, 'tel-13-u-nis');
+    await t.tap(find.text('Në rregull'));
+    await t.pumpAndSettle();
     expect(klienti.miat.first.title, 'Tavolinë druri');
     expect(find.text('Tavolinë druri'), findsOneWidget);
   });
@@ -113,7 +117,17 @@ void main() {
     await t.tap(find.text('Porositë').last);
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, 'gk 7kp2 a139');
+    await foto(t, 'tel-14-kodi');
     await t.tap(find.byTooltip('Gjeje porosinë'));
+    await t.pump();
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 90));
+    }
+    await foto(t, 'tel-15-skanimi');
+    for (var i = 0; i < 14 && find.text('U gjet').evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    await foto(t, 'tel-16-u-gjet');
     await t.pumpAndSettle();
     await foto(t, 'tel-12-gjurmimi');
     expect(find.text('Solarium horizontal'), findsOneWidget);
@@ -131,6 +145,8 @@ void main() {
     await t.tap(find.textContaining('Nr. 147'));
     await t.pumpAndSettle();
     await foto(t, 'mac-1-kerkesat');
+    await t.drag(find.descendant(of: find.byType(Detajet), matching: find.byType(ListView)), const Offset(0, -420));
+    await t.pumpAndSettle();
     final fushat = find.descendant(of: find.byType(Detajet), matching: find.byType(TextField));
     for (final (i, x) in ['Do të thirret nesër', 'Fabrika 1', 'Foshan', '118', '42', '33'].indexed) {
       await t.enterText(fushat.at(i), x);

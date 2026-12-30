@@ -111,7 +111,9 @@ jobs:
           hdiutil create -quiet -volname "Gjithcka nga Kina" -srcfolder dist -ov -format UDZO Gjithcka-nga-Kina-Mac.dmg
       - uses: actions/upload-artifact@v4
         with: { name: Mac, path: app/Gjithcka-nga-Kina-Mac.dmg }
+      # Simulatori në Mac-et Intel është shumë i ngadaltë, prandaj vetëm kur niset me dorë.
       - name: Hap ekranet në iPhone (simulator)
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 20
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "
