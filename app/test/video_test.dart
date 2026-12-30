@@ -112,7 +112,7 @@ void main() {
     addTearDown(t.view.reset);
     var koha = DateTime(2027, 1, 4, 10, 20);
     tani = () => koha;
-    final kolltuk = File('test/kolltuk.jpg').readAsBytesSync(), kutia = File('assets/foto/kutia.png').readAsBytesSync(), png = File('assets/foto/kolltuk.png').readAsBytesSync();
+    final kolltuk = File('test/kolltuk.jpg').readAsBytesSync(), kutia = File('assets/foto/kutia.png').readAsBytesSync(), png = File('test/produkti.jpg').readAsBytesSync();
     videoFoto = kolltuk;
     SharedPreferences.setMockInitialValues({'miat': <String>[], 'prove_hyre': true, 'k_name': 'Arta', 'k_mbiemri': 'B.', 'k_phone': '044 000 000', 'k_city': 'Prishtinë'});
     final prefs = await SharedPreferences.getInstance();
@@ -142,6 +142,10 @@ void main() {
       await prek(t, find.text('Dërgo kërkesën'), pas: 3);
       shenja('kodi');
       await prek(t, find.text('Në rregull'), pas: 1.5);
+
+      await nis(t, 'paneli_tel', tel, const Ekipi());
+      await prit(t, 1);
+      await prek(t, find.textContaining('Nr. 148'), pas: 2);
 
       // 2. Ekipi e sheh dhe e kthen ofertën.
       await nis(t, 'oferta_ekipi', mac, const Ekipi());
@@ -197,14 +201,15 @@ void main() {
       await rreshqit(t, dl, 1200, s: .8);
       shenja('data');
       await prek(t, find.text('Vendos kur pritet malli'), pas: .9);
-      await prek(t, find.byIcon(Icons.chevron_right).last, pas: .7);
       await prek(t, find.text('14').last, pas: .5);
       await prek(t, find.text('Në rregull'), pas: 1.2);
       for (final (h, k) in hapa) {
         koha = k;
         await rreshqit(t, dl, 1200, s: .3);
         shenja(h);
-        await prek(t, find.textContaining('Vendos: '), pas: 1.8);
+        await prek(t, find.textContaining('Vendos: '), pas: .5);
+        await rreshqit(t, dl, 1200, s: .5);
+        await prit(t, 1.6);
         if (h == 'depot') {
           await rreshqit(t, dl, 1200, s: .3);
           shenja('foto');
@@ -213,6 +218,7 @@ void main() {
       }
 
       // 6. Kodi.
+      koha = hapa[2].$2;
       await klienti.depo.gjendja(148, 'transit');
       koha = DateTime(2027, 1, 24, 11);
       await klienti.rifresko();
@@ -227,7 +233,7 @@ void main() {
       await nis(t, 'menaxhimi', mac, const Ekipi());
       await prek(t, find.text('Klientët'), pas: 1);
       shenja('klientet');
-      await prek(t, find.textContaining('Arta').first, pas: 2.4);
+      await prek(t, find.textContaining('Blerim').first, pas: 2.6);
       await prek(t, find.text('Mbylle'), pas: .5);
       shenja('produktet');
       await prek(t, find.text('Produktet'), pas: .8);
@@ -249,10 +255,6 @@ void main() {
       await prit(t, .2);
       await prek(t, find.text('Ndërro fjalëkalimin'), pas: 2);
 
-      // 8. Paneli në telefon dhe ballina me produktin e ri.
-      await nis(t, 'paneli_tel', tel, const Ekipi());
-      await prit(t, 1);
-      await prek(t, find.textContaining('Nr. 146'), pas: 2);
       await klienti.rifreskoDyqanin();
       await nis(t, 'ballina', tel, const Kreu());
       await prit(t, .5);
