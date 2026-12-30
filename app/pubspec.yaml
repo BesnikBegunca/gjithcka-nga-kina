@@ -1,0 +1,44 @@
+name: gjithcka
+description: Gjithçka nga Kina, nga fotoja te dera.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  image_picker: ^1.1.2
+  shared_preferences: ^2.3.0
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.0
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter_launcher_icons:
+  image_path: assets/ikona.png
+  ios: true
+  remove_alpha_ios: true
+  android: true
+  macos:
+    generate: true
+    image_path: assets/ikona.png
+  windows:
+    generate: true
+    image_path: assets/ikona.png
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/foto/
+  fonts:
+    - family: Archivo
+      fonts:
+        - asset: assets/fonts/Archivo.ttf

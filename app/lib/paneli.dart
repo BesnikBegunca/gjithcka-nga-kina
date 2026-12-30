@@ -1,0 +1,437 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'klienti.dart';
+import 'store.dart';
+import 'theme.dart';
+
+/// Hyrja dhe paneli i ekipit. Në Mac dhe Windows është ekrani i parë.
+class Ekipi extends StatefulWidget {
+  const Ekipi({super.key});
+  @override
+  State<Ekipi> createState() => _EkipiState();
+}
+
+class _EkipiState extends State<Ekipi> {
+  final f = TextEditingController();
+  bool busy = false;
+  late bool hyre = klienti.depo.hyre;
+
+  @override
+  void dispose() {
+    f.dispose();
+    super.dispose();
+  }
+
+  Future<void> _hyr() async {
+    setState(() => busy = true);
+    try {
+      await klienti.depo.hyr(f.text);
+      f.clear();
+      hyre = true;
+    } on Gabim catch (e) {
+      if (mounted) njofto(context, e);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (hyre) return Paneli(onDil: () => setState(() => hyre = false));
+    final prove = klienti.depo.prove, pop = Navigator.canPop(context);
+    return Scaffold(
+      backgroundColor: blue,
+      appBar: pop ? AppBar(backgroundColor: blue, surfaceTintColor: blue, foregroundColor: Colors.white) : null,
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Align(alignment: Alignment.centerLeft, child: Logo(h: 54, mark: lime, text: Colors.white)),
+              const SizedBox(height: 40),
+              Text('Krejt kërkesat\nnë një vend.', style: titull(50, c: Colors.white)),
+              const SizedBox(height: 28),
+              if (prove)
+                Text('Version prove me kërkesa shembull. Asgjë nuk del nga kjo pajisje.', style: ts(17, c: Colors.white))
+              else
+                TextField(controller: f, obscureText: true, autofocus: true, onSubmitted: (_) => _hyr(), style: ts(18, w: 650), decoration: const InputDecoration(labelText: 'Fjalëkalimi i ekipit')),
+              const SizedBox(height: 16),
+              Buton(prove ? 'Hap panelin' : 'Hyr', busy: busy, onTap: _hyr),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _pjeset = [
+  ('Kërkesat', Icons.inbox_outlined, ['new', 'searching', 'offered']),
+  ('Dërgesat', Icons.local_shipping_outlined, ['accepted', 'paid', 'depot', 'transit', 'customs']),
+  ('Arkivi', Icons.archive_outlined, ['delivered', 'cancelled']),
+];
+
+class Paneli extends StatefulWidget {
+  const Paneli({super.key, required this.onDil});
+  final VoidCallback onDil;
+  @override
+  State<Paneli> createState() => _PaneliState();
+}
+
+class _PaneliState extends State<Paneli> {
+  List<Kerkesa>? krejt;
+  Object? gabim;
+  int pjesa = 0;
+  int? hapur;
+  String kerko = '';
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _merr();
+    if (!klienti.depo.prove) timer = Timer.periodic(const Duration(seconds: 20), (_) => _merr());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _merr() async {
+    try {
+      final l = await klienti.depo.lista();
+      if (mounted) setState(() => (krejt, gabim) = (l, null));
+    } on Gabim catch (e) {
+      if (!mounted) return;
+      if (e.kodi == 401) return widget.onDil();
+      setState(() => gabim = e);
+    }
+  }
+
+  void _ndryshoi(Kerkesa k) {
+    setState(() {
+      krejt = [for (final x in krejt!) x.nr == k.nr ? k : x];
+      pjesa = _pjeset.indexWhere((p) => p.$3.contains(k.status));
+    });
+    klienti.rifresko();
+  }
+
+  Future<void> _dil() async {
+    await klienti.depo.dil();
+    if (mounted) widget.onDil();
+  }
+
+  int _nr(List<String> s) => krejt?.where((k) => s.contains(k.status)).length ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width, gjere = w >= 1000;
+    final q = kerko.toLowerCase();
+    final l = (krejt ?? [])
+        .where((k) => q.isNotEmpty ? '${k.nr} ${k.title} ${k.name} ${k.phone} ${k.city}'.toLowerCase().contains(q) : _pjeset[pjesa].$3.contains(k.status))
+        .toList();
+    final k = krejt?.where((x) => x.nr == hapur).firstOrNull;
+    final lista = krejt == null
+        ? Center(child: gabim == null ? const CircularProgressIndicator(color: blue) : Text('$gabim', style: ts(17)))
+        : l.isEmpty
+            ? Align(alignment: Alignment.topLeft, child: Text(q.isEmpty ? "S'ka asgjë këtu." : "S'u gjet asgjë.", style: ts(17, c: mut)))
+            : ListView.builder(itemCount: l.length, itemBuilder: (_, i) => _Rreshti(l[i], on: gjere && l[i].nr == hapur, ngushte: w < 1240, onTap: () => _hap(l[i], gjere)));
+    final koka = Row(children: [
+      Expanded(child: Text(_pjeset[pjesa].$1, style: titull(gjere ? 40 : 34))),
+      SizedBox(
+        width: gjere ? 260 : 170,
+        child: TextField(onChanged: (v) => setState(() => kerko = v), style: ts(16, w: 600), decoration: const InputDecoration(hintText: 'Kërko', prefixIcon: Icon(Icons.search_sharp), isDense: true)),
+      ),
+      const SizedBox(width: 6),
+      IconButton(tooltip: 'Rifresko', onPressed: _merr, icon: const Icon(Icons.refresh_sharp)),
+    ]);
+    if (!gjere) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Paneli i ekipit'), actions: [IconButton(tooltip: 'Dil', onPressed: _dil, icon: const Icon(Icons.logout_sharp))]),
+        body: Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 0), child: Column(children: [koka, const SizedBox(height: 12), Expanded(child: lista)])),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.all(14),
+          child: Segment([for (final p in _pjeset) '${p.$1} ${_nr(p.$3)}'], at: pjesa, onChanged: (i) => setState(() => pjesa = i)),
+        ),
+      );
+    }
+    return Scaffold(
+      body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          width: 216,
+          color: blue,
+          padding: const EdgeInsets.fromLTRB(16, 40, 16, 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Align(alignment: Alignment.centerLeft, child: Logo(h: 42, mark: lime, text: Colors.white)),
+            const SizedBox(height: 34),
+            for (final (i, p) in _pjeset.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: i == pjesa ? lime : blue,
+                  child: InkWell(
+                    onTap: () => setState(() => (pjesa, hapur) = (i, null)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                      child: Row(children: [
+                        Icon(p.$2, size: 22, color: i == pjesa ? ink : Colors.white),
+                        const SizedBox(width: 11),
+                        Expanded(child: Text(p.$1, style: ts(17, w: 700, c: i == pjesa ? ink : Colors.white))),
+                        Text('${_nr(p.$3)}', style: ts(17, w: 850, c: i == pjesa ? ink : Colors.white)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            const Spacer(),
+            if (klienti.depo.prove) Text('Version prove, me kërkesa shembull', style: ts(14, c: Colors.white)),
+            Align(alignment: Alignment.centerLeft, child: Link('Dil', c: Colors.white, onTap: _dil)),
+          ]),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 34, 28, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              koka,
+              const SizedBox(height: 20),
+              if (gabim != null && krejt != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('$gabim', style: ts(16, w: 600))),
+              Expanded(child: lista),
+            ]),
+          ),
+        ),
+        Container(
+          width: 430,
+          color: Colors.white,
+          child: k == null
+              ? Padding(padding: const EdgeInsets.fromLTRB(28, 46, 28, 0), child: Text('Zgjidh një kërkesë për ta hapur.', style: ts(17, c: mut)))
+              : Detajet(k, key: ValueKey('${k.nr} ${k.status}'), onChanged: _ndryshoi),
+        ),
+      ]),
+    );
+  }
+
+  void _hap(Kerkesa k, bool gjere) {
+    setState(() => hapur = k.nr);
+    if (gjere) return;
+    shko(
+      context,
+      StatefulBuilder(
+        builder: (c, set) {
+          final x = krejt!.firstWhere((e) => e.nr == k.nr, orElse: () => k);
+          return Scaffold(
+            backgroundColor: Colors.white,
+            appBar: AppBar(title: Text('Kërkesa ${k.nr}')),
+            body: SafeArea(child: Detajet(x, key: ValueKey('${x.nr} ${x.status}'), onChanged: (n) {
+              _ndryshoi(n);
+              set(() {});
+            })),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Rreshti extends StatelessWidget {
+  const _Rreshti(this.k, {required this.on, required this.ngushte, required this.onTap});
+  final Kerkesa k;
+  final bool on, ngushte;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: on ? lime : Colors.white,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                Container(width: 60, height: 60, color: off, child: Foto(k.photo)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(17.5, w: 750, ls: -.01)),
+                    Text('Nr. ${k.nr}, ${k.sasia}${k.container ? ', kontejner' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, c: on ? ink : mut)),
+                    if (ngushte) Padding(padding: const EdgeInsets.only(top: 5), child: Gjendja(k.status)),
+                  ]),
+                ),
+                if (!ngushte) ...[
+                  Text(dita(k.dates['new']), style: ts(15, c: on ? ink : mut)),
+                  const SizedBox(width: 18),
+                  SizedBox(width: 164, child: Align(alignment: Alignment.centerLeft, child: Gjendja(k.status))),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+// ---------- detajet dhe oferta ----------
+class Detajet extends StatefulWidget {
+  const Detajet(this.k, {super.key, required this.onChanged});
+  final Kerkesa k;
+  final ValueChanged<Kerkesa> onChanged;
+  @override
+  State<Detajet> createState() => _DetajetState();
+}
+
+class _DetajetState extends State<Detajet> {
+  Kerkesa get k => widget.k;
+  late final rr = [
+    if (k.offers.isEmpty) _R() else for (final o in k.offers) _R(o.price, o.city, o.supplier),
+  ];
+  String _t(int c) => c == 0 ? '' : euro(c).replaceAll(' €', '');
+  late final tr = TextEditingController(text: _t(k.transport)), dg = TextEditingController(text: _t(k.customs));
+  bool busy = false;
+
+  @override
+  void dispose() {
+    for (final r in rr) {
+      r.dispose();
+    }
+    tr.dispose();
+    dg.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bej(Future<Kerkesa> Function() f, String msg) async {
+    setState(() => busy = true);
+    try {
+      final n = await f();
+      if (mounted) njofto(context, msg);
+      widget.onChanged(n);
+    } on Gabim catch (e) {
+      if (mounted) njofto(context, e);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  int? get _tr => tr.text.trim().isEmpty ? 0 : cent(tr.text);
+  int? get _dg => dg.text.trim().isEmpty ? 0 : cent(dg.text);
+  int? get _mini {
+    final l = [for (final r in rr) cent(r.cmimi.text)].whereType<int>().where((x) => x > 0);
+    return l.isEmpty ? null : l.reduce((a, b) => a < b ? a : b);
+  }
+
+  Future<void> _oferta() async {
+    final o = <Oferta>[];
+    for (final r in rr) {
+      final c = cent(r.cmimi.text);
+      if (c == null || c == 0) return njofto(context, 'Shkruaj çmimin te çdo furnitor, p.sh. 118 ose 118,50.');
+      o.add(Oferta(c, city: r.qyteti.text.trim(), supplier: r.emri.text.trim()));
+    }
+    final (t, d) = (_tr, _dg);
+    if (t == null || d == null) return njofto(context, 'Transporti dhe dogana duhet të jenë shuma, p.sh. 42.');
+    await _bej(() => klienti.depo.dergoOferte(k.nr, o, t, d), 'Oferta iu dërgua klientit.');
+  }
+
+  Future<void> _foto() async {
+    final f = await zgjidhFoto(context, ImageSource.gallery);
+    if (f != null) await _bej(() => klienti.depo.gjendja(k.nr, k.status, foto: f), 'Fotoja iu shtua porosisë.');
+  }
+
+  Future<void> _anulo() async {
+    if (await pyet(context, 'Ta anulojmë?', 'Klienti e sheh që kërkesa ${k.nr} u anulua.', 'Anuloje')) {
+      await _bej(() => klienti.depo.gjendja(k.nr, 'cancelled'), 'Kërkesa u anulua.');
+    }
+  }
+
+  Widget _rr(String a, String b) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 104, child: Text(a, style: ts(16, c: mut))), Expanded(child: SelectableText(b, style: ts(16, w: 650)))]),
+      );
+
+  Widget _fu(TextEditingController c, String l, {bool shuma = false}) => TextField(
+        controller: c,
+        enabled: !busy,
+        onChanged: (_) => setState(() {}),
+        keyboardType: shuma ? const TextInputType.numberWithOptions(decimal: true) : null,
+        style: ts(17, w: 700),
+        decoration: InputDecoration(labelText: l, suffixText: shuma ? '€' : null, isDense: true, fillColor: off),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final ofertohet = const ['new', 'searching', 'offered'].contains(k.status);
+    final i = rrjedha.indexOf(k.status);
+    final tjetri = i >= 3 && i < rrjedha.length - 1 ? rrjedha[i + 1] : null;
+    final m = _mini;
+    return ListView(padding: const EdgeInsets.fromLTRB(26, 30, 26, 30), children: [
+      Container(height: 210, color: off, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
+      const SizedBox(height: 16),
+      Text(k.title, style: titull(30)),
+      const SizedBox(height: 10),
+      Align(alignment: Alignment.centerLeft, child: Gjendja(k.status)),
+      const SizedBox(height: 12),
+      _rr('Sasia', '${k.sasia}, ${k.container ? 'kontejner' : 'pako'}'),
+      _rr('Klienti', '${k.name}, ${k.biz ? 'biznes' : 'shtëpi'}'),
+      _rr('Telefoni', k.phone),
+      _rr('Qyteti', k.city),
+      if (k.note.isNotEmpty) _rr('Shënimi', k.note),
+      if (k.link.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Link('Hap linkun e produktit', onTap: () => hapLink(context, k.link))),
+      const SizedBox(height: 18),
+      if (ofertohet) ...[
+        Text('Oferta', style: ts(22, w: 850, ls: -.02)),
+        Text('Çmimi vlen për krejt sasinë. Emrin e furnitorit e sheh vetëm ekipi.', style: ts(15, c: mut)),
+        const SizedBox(height: 12),
+        for (final (n, r) in rr.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(children: [
+              Expanded(flex: 5, child: _fu(r.emri, 'Furnitori ${'ABCDE'[n]}')),
+              const SizedBox(width: 6),
+              Expanded(flex: 4, child: _fu(r.qyteti, 'Qyteti')),
+              const SizedBox(width: 6),
+              Expanded(flex: 4, child: _fu(r.cmimi, 'Çmimi', shuma: true)),
+              if (rr.length > 1) SizedBox(width: 36, child: IconButton(padding: EdgeInsets.zero, tooltip: 'Hiqe', onPressed: () => setState(() => rr.removeAt(n).dispose()), icon: const Icon(Icons.close_sharp, size: 20))),
+            ]),
+          ),
+        if (rr.length < 5) Align(alignment: Alignment.centerLeft, child: Link('Shto furnitor', onTap: () => setState(() => rr.add(_R())))),
+        const SizedBox(height: 4),
+        Row(children: [Expanded(child: _fu(tr, 'Transporti', shuma: true)), const SizedBox(width: 6), Expanded(child: _fu(dg, 'Dogana dhe TVSH', shuma: true))]),
+        const SizedBox(height: 14),
+        Container(
+          color: blue,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Row(children: [
+            Expanded(child: Text('Totali te më e lira', style: ts(17, w: 650, c: Colors.white))),
+            Text(m == null || _tr == null || _dg == null ? '–' : euro(m + _tr! + _dg!), style: titull(38, c: lime)),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Buton(k.status == 'offered' ? 'Përditëso ofertën' : 'Dërgo ofertën', busy: busy, onTap: _oferta),
+        if (k.status == 'new') Center(child: Link('Shëno që po e kërkojmë', onTap: busy ? null : () => _bej(() => klienti.depo.gjendja(k.nr, 'searching'), 'Klienti e sheh që po e kërkoni.'))),
+      ] else ...[
+        if (k.offers.isNotEmpty) _rr('Totali', '${euro(k.total())}${k.chosen != null && k.offers[k.chosen!].supplier.isNotEmpty ? ', ${k.offers[k.chosen!].supplier}' : ''}'),
+        if (hapat.contains(k.status)) Ndjekja(k),
+        if (tjetri != null) ...[
+          const SizedBox(height: 10),
+          Buton('Vendos: ${emri(tjetri)}', busy: busy, icon: Icons.arrow_forward_sharp, onTap: () => _bej(() => klienti.depo.gjendja(k.nr, tjetri), 'Klienti e sheh hapin e ri.')),
+          const SizedBox(height: 10),
+          Buton(k.depotPhoto == null ? 'Shto foto nga depoja' : 'Ndërro foton nga depoja', h: 48, bg: off, icon: Icons.add_a_photo_outlined, onTap: busy ? null : _foto),
+        ],
+      ],
+      if (k.status != 'delivered' && k.status != 'cancelled') Center(child: Link('Anulo kërkesën', c: ink, onTap: busy ? null : _anulo)),
+    ]);
+  }
+}
+
+class _R {
+  _R([int c = 0, String q = '', String e = ''])
+      : cmimi = TextEditingController(text: c == 0 ? '' : euro(c).replaceAll(' €', '')),
+        qyteti = TextEditingController(text: q),
+        emri = TextEditingController(text: e);
+  final TextEditingController cmimi, qyteti, emri;
+  void dispose() {
+    cmimi.dispose();
+    qyteti.dispose();
+    emri.dispose();
+  }
+}

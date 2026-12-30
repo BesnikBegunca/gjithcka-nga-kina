@@ -1,0 +1,160 @@
+# Në çdo ndryshim: teston, fotografon ekranet dhe ndërton për iPhone, Mac, Android dhe Windows.
+name: Ndërtimi
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'server/**', 'ci/**', '.github/workflows/ndertimi.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ndertimi-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Adresa e serverit. Bosh = version prove. Vendoset te Settings → Variables → API.
+  API: ${{ vars.API }}
+  KRIJO: flutter create --org com.besnikbegunca --project-name gjithcka
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install -q -r requirements.txt pytest httpx
+      - run: python -m pytest -q
+
+  testet:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: mkdir -p build/pamje
+      - run: set -o pipefail; flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee build/pamje/analiza.txt
+      - if: always()
+        run: set -o pipefail; flutter test 2>&1 | tee build/pamje/testet.txt
+      - name: Ruaj pamjet në degën "pamjet"
+        if: always()
+        run: |
+          cp -r build/pamje /tmp/p; cd /tmp/p; git init -q -b pamjet
+          echo "$GITHUB_SHA" > commit.txt; git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Pamjet për ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pamjet
+
+  android:
+    needs: testet
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: |
+          $KRIJO --platforms=android .
+          rm -f test/widget_test.dart
+          dart run tool/setup.dart
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build apk --release --dart-define=API="$API"
+          cp build/app/outputs/flutter-apk/app-release.apk Gjithcka-nga-Kina.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Android, path: app/Gjithcka-nga-Kina.apk }
+
+  apple:
+    needs: testet
+    runs-on: macos-latest
+    timeout-minutes: 50
+    permissions: { contents: write }
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Përgatit projektet
+        run: |
+          $KRIJO --platforms=ios,macos .
+          rm -f test/widget_test.dart
+          dart run tool/setup.dart
+          flutter pub get
+          dart run flutter_launcher_icons
+      - name: iPhone (pa nënshkrim)
+        run: flutter build ios --release --no-codesign --dart-define=API="$API"
+      - name: Mac
+        run: |
+          flutter build macos --release --dart-define=API="$API"
+          APP=$(ls -d build/macos/Build/Products/Release/*.app); mkdir -p dist screenshots
+          mv "$APP" "dist/Gjithcka nga Kina.app"
+          open "dist/Gjithcka nga Kina.app"; sleep 15
+          pgrep -fl "Gjithcka nga Kina.app" || { echo "::error::Aplikacioni i Mac-ut u mbyll"; exit 1; }
+          screencapture -x screenshots/mac.png || true
+          pkill -f "Gjithcka nga Kina.app"
+          ln -s /Applications dist/Applications
+          hdiutil create -quiet -volname "Gjithcka nga Kina" -srcfolder dist -ov -format UDZO Gjithcka-nga-Kina-Mac.dmg
+      - uses: actions/upload-artifact@v4
+        with: { name: Mac, path: app/Gjithcka-nga-Kina-Mac.dmg }
+      - name: Hap ekranet në iPhone (simulator)
+        timeout-minutes: 20
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[x for k,v in d.items() if 'iOS' in k for x in v if 'Pro Max' in x['name']] or [x for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]
+          print(c[-1]['udid'])")
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screenshots_test.dart -d "$UDID"
+      - name: Ruaj fotot në degën "pajisjet"
+        if: always()
+        run: |
+          cp -r screenshots "$RUNNER_TEMP/f"; cd "$RUNNER_TEMP/f"; git init -q -b pajisjet; git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Pajisjet për ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pajisjet
+
+  windows:
+    needs: testet
+    runs-on: windows-latest
+    defaults: { run: { working-directory: app, shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: |
+          $KRIJO --platforms=windows .
+          rm -f test/widget_test.dart
+          dart run tool/setup.dart
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build windows --release --dart-define=API="$API"
+      - name: Shto bibliotekat e Visual C++
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Where-Object FullName -NotMatch 'debug' | Sort-Object FullName | Select-Object -Last 1
+          foreach ($f in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item "$($crt.FullName)\$f" build\windows\x64\runner\Release -ErrorAction Stop }
+      - name: Instaluesi dhe prova e hapjes
+        shell: pwsh
+        working-directory: .
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=1.0.0" ci\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process dist\Gjithcka-nga-Kina-Windows.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER' -Wait
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\Gjithcka nga Kina\gjithcka.exe" -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { throw "Aplikacioni u mbyll me kodin $($p.ExitCode)" }
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        with: { name: Windows, path: dist/Gjithcka-nga-Kina-Windows.exe }

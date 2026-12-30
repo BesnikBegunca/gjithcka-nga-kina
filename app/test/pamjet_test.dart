@@ -1,0 +1,154 @@
+// Vizaton ekranet me shkronjat dhe fotot e vërteta dhe i ruan te build/pamje.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gjithcka/klienti.dart';
+import 'package:gjithcka/main.dart';
+import 'package:gjithcka/paneli.dart';
+import 'package:gjithcka/store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const tel = Size(393, 852), mac = Size(1360, 840);
+
+void main() {
+  setUpAll(() async {
+    Future<void> font(String f, File p) async {
+      if (p.existsSync()) await (FontLoader(f)..addFont(p.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
+    }
+
+    await font('Archivo', File('assets/fonts/Archivo.ttf'));
+    await font('MaterialIcons', File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'));
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'miat': ['145|prove', '144|prove', '142|prove'], 'prove_hyre': true, 'k_name': 'Klient Prove', 'k_phone': '044 000 000', 'k_city': 'Prishtinë'});
+    klienti = Klienti(await SharedPreferences.getInstance());
+    await klienti.depo.dergoOferte(145, const [Oferta(12600, city: 'Foshan'), Oferta(13900, city: 'Guangzhou'), Oferta(11800, city: 'Foshan')], 4200, 3300);
+    await klienti.rifresko();
+  });
+
+  final key = GlobalKey();
+  Future<void> hap(WidgetTester t, Size s, Widget w) async {
+    t.view
+      ..physicalSize = s * 2
+      ..devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(RepaintBoundary(key: key, child: Aplikacioni(home: w)));
+    await t.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> foto(WidgetTester t, String n) async {
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.runAsync(() async {
+      final img = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+      final b = await img.toByteData(format: ui.ImageByteFormat.png);
+      await (await File('build/pamje/$n.png').create(recursive: true)).writeAsBytes(b!.buffer.asUint8List());
+    });
+    expect(t.takeException(), isNull);
+  }
+
+  testWidgets('telefoni: ballina dhe porositë', (t) async {
+    await hap(t, tel, const Kreu());
+    await foto(t, 'tel-1-ballina');
+    await t.drag(find.byType(ListView).first, const Offset(0, -900));
+    await foto(t, 'tel-2-katalogu');
+    await t.tap(find.text('Porositë').last);
+    await foto(t, 'tel-3-porosite');
+    await t.tap(find.text('Unë').last);
+    await foto(t, 'tel-8-une');
+  });
+
+  testWidgets('telefoni: kërkesa niset me të dhënat e ruajtura', (t) async {
+    await hap(t, tel, const Kreu());
+    await t.tap(find.byTooltip('Kërkesë e re'));
+    await t.pumpAndSettle();
+    await foto(t, 'tel-4-kerkesa');
+    await t.tap(find.text('Dërgo kërkesën'));
+    await t.pumpAndSettle();
+    expect(find.text('Plotëso këtë fushë.'), findsWidgets);
+    await t.enterText(find.byKey(const ValueKey('title')), 'Tavolinë druri');
+    await t.tap(find.text('Dërgo kërkesën'));
+    await t.pumpAndSettle();
+    expect(klienti.miat.first.title, 'Tavolinë druri');
+    expect(find.text('Tavolinë druri'), findsOneWidget);
+  });
+
+  testWidgets('telefoni: oferta pranohet', (t) async {
+    await hap(t, tel, const Porosia(145));
+    await foto(t, 'tel-5-oferta');
+    await t.drag(find.byType(ListView).first, const Offset(0, -900));
+    await foto(t, 'tel-6-totali');
+    expect(find.text('193 €'), findsOneWidget);
+    await t.tap(find.text('Prano ofertën'));
+    await t.pumpAndSettle();
+    expect(klienti.miat.firstWhere((k) => k.nr == 145).status, 'accepted');
+  });
+
+  testWidgets('telefoni: ndjekja', (t) async {
+    await hap(t, tel, const Porosia(142));
+    await foto(t, 'tel-7-ndjekja');
+  });
+
+  testWidgets('kompjuteri: hyrja dhe paneli', (t) async {
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Nr. 147'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-1-kerkesat');
+    final fushat = find.descendant(of: find.byType(Detajet), matching: find.byType(TextField));
+    await t.enterText(fushat.at(0), 'Fabrika 1');
+    await t.enterText(fushat.at(1), 'Foshan');
+    await t.enterText(fushat.at(2), '118');
+    await t.enterText(fushat.at(3), '42');
+    await t.enterText(fushat.at(4), '33');
+    await t.pumpAndSettle();
+    await t.drag(find.descendant(of: find.byType(Detajet), matching: find.byType(ListView)), const Offset(0, -700));
+    await t.pumpAndSettle();
+    expect(find.text('193 €'), findsOneWidget);
+    await foto(t, 'mac-2-oferta');
+    await t.tap(find.text('Dërgo ofertën'));
+    await t.pumpAndSettle();
+    expect((await klienti.depo.lista()).firstWhere((k) => k.nr == 147).status, 'offered');
+    await t.tap(find.text('Dërgesat'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Nr. 142'));
+    await t.pumpAndSettle();
+    await foto(t, 'mac-3-dergesat');
+  });
+
+  testWidgets('kompjuteri: ekrani i hyrjes', (t) async {
+    await klienti.depo.dil();
+    await hap(t, mac, const Ekipi());
+    await foto(t, 'mac-0-hyrja');
+  });
+
+  testWidgets('paneli në telefon', (t) async {
+    await hap(t, tel, const Ekipi());
+    await t.pumpAndSettle();
+    await foto(t, 'tel-9-paneli');
+    await t.tap(find.textContaining('Nr. 146'));
+    await t.pumpAndSettle();
+    await foto(t, 'tel-10-paneli-detajet');
+  });
+
+  testWidgets('shkronjat e mëdha nuk e prishin ekranin', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final w in <Widget>[const Kreu(), const KerkesaRe(), const Porosia(142), const Porosia(145)]) {
+      await hap(t, const Size(360, 700), w);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+}

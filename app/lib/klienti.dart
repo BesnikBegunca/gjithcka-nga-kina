@@ -1,0 +1,682 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'paneli.dart';
+import 'store.dart';
+import 'theme.dart';
+
+Future<Uint8List?> zgjidhFoto(BuildContext context, ImageSource s) async {
+  try {
+    final x = await ImagePicker().pickImage(source: s, maxWidth: 1400, maxHeight: 1400, imageQuality: 82, requestFullMetadata: false);
+    return x == null ? null : await x.readAsBytes();
+  } on Exception {
+    if (context.mounted) njofto(context, s == ImageSource.camera ? 'Kamera nuk u hap. Lejo qasjen te Cilësimet.' : 'Fotoja nuk u hap. Lejo qasjen te Cilësimet.');
+    return null;
+  }
+}
+
+Future<void> hapLink(BuildContext context, String u) async {
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+  } on Exception {
+    ok = false;
+  }
+  if (!ok && context.mounted) njofto(context, u.startsWith('tel:') ? 'Na telefono: +383 46 998 000' : 'Linku nuk u hap.');
+}
+
+void shko(BuildContext context, Widget w) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => w));
+
+// ---------- kreu me skedat ----------
+class Kreu extends StatefulWidget {
+  const Kreu({super.key});
+  @override
+  State<Kreu> createState() => _KreuState();
+}
+
+class _KreuState extends State<Kreu> with WidgetsBindingObserver {
+  int at = 0;
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    klienti.rifresko();
+    if (!klienti.depo.prove) timer = Timer.periodic(const Duration(seconds: 30), (_) => klienti.rifresko());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) klienti.rifresko();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _reja() async {
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const KerkesaRe()));
+    if (ok == true && mounted) setState(() => at = 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: klienti,
+        builder: (context, _) => Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: IndexedStack(index: at, children: [
+              Ballina(onPorosit: () => setState(() => at = 1)),
+              const Porosite(),
+              const Une(),
+            ]),
+          ),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(color: off, border: Border(top: BorderSide(width: 2))),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                height: 66,
+                child: Row(children: [
+                  _tab(0, Icons.home_sharp, 'Ballina'),
+                  _tab(1, Icons.inventory_2_outlined, 'Porositë', badge: klienti.presin),
+                  Expanded(
+                    child: Center(
+                      child: Material(
+                        color: lime,
+                        child: InkWell(
+                          onTap: _reja,
+                          child: const Tooltip(message: 'Kërkesë e re', child: SizedBox(width: 60, height: 48, child: Icon(Icons.add_sharp, size: 30))),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _tab(2, Icons.person_outline_sharp, 'Unë'),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _tab(int i, IconData ic, String t, {int badge = 0}) => Expanded(
+        child: Semantics(
+          selected: at == i,
+          button: true,
+          child: InkWell(
+            onTap: () => setState(() => at = i),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Badge(isLabelVisible: badge > 0, label: Text('$badge'), backgroundColor: blue, child: Icon(ic, size: 26, color: at == i ? blue : mut)),
+              const SizedBox(height: 3),
+              Text(t, textScaler: TextScaler.noScaling, style: ts(13, w: 650, c: at == i ? blue : mut, h: 1.1)),
+            ]),
+          ),
+        ),
+      );
+}
+
+// ---------- ballina ----------
+class Ballina extends StatelessWidget {
+  const Ballina({super.key, required this.onPorosit});
+  final VoidCallback onPorosit;
+
+  Future<void> _hap(BuildContext context, {ImageSource? s, bool link = false}) async {
+    final f = s == null ? null : await zgjidhFoto(context, s);
+    if (!context.mounted || (s != null && f == null)) return;
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => KerkesaRe(foto: f, meLink: link)));
+    if (ok == true) onPorosit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 14), child: Align(alignment: Alignment.centerLeft, child: Logo())),
+      Container(
+        margin: const EdgeInsets.symmetric(horizontal: 14),
+        color: blue,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: (w * .82).clamp(300, 420),
+            child: Stack(children: [
+              Positioned(right: -6, bottom: 8, width: (w * .68).clamp(240, 380), child: const Foto('assets/foto/kolltuk.png')),
+              Positioned(
+                left: 16, top: 16, //
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('E pe diku?', textScaler: TextScaler.noScaling, style: titull(w < 380 ? 44 : 52, c: Colors.white)),
+                  Text('Ta gjejmë.', textScaler: TextScaler.noScaling, style: titull(w < 380 ? 44 : 52, c: lime)),
+                ]),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Expanded(flex: 10, child: _shkurt(Icons.photo_camera_outlined, 'Foto', () => _hap(context, s: ImageSource.camera))),
+              const SizedBox(width: 8),
+              Expanded(flex: 11, child: _shkurt(Icons.image_outlined, 'Galeria', () => _hap(context, s: ImageSource.gallery))),
+              const SizedBox(width: 8),
+              Expanded(flex: 9, child: _shkurt(Icons.link_sharp, 'Link', () => _hap(context, link: true))),
+            ]),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 26, 16, 12),
+        child: Text('Gati për porosi', style: ts(24, w: 850, ls: -.02)),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: LayoutBuilder(builder: (context, b) {
+          final gj = b.maxWidth, gjysma = (gj - 10) / 2;
+          return Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final (i, a) in katalogu.indexed)
+              SizedBox(
+                width: i == 0 ? gj : gjysma,
+                height: i == 0 ? gj * .62 : gjysma * 1.18,
+                child: _Karta(a, i, onTap: () async {
+                  final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => KerkesaRe(artikull: a)));
+                  if (ok == true) onPorosit();
+                }),
+              ),
+          ]);
+        }),
+      ),
+    ]);
+  }
+
+  Widget _shkurt(IconData i, String t, VoidCallback f) => Material(
+        color: lime,
+        child: InkWell(
+          onTap: f,
+          child: SizedBox(
+            height: 50,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(children: [Icon(i, size: 22), const SizedBox(width: 6), Text(t, style: ts(16, w: 700))]),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+class _Karta extends StatelessWidget {
+  const _Karta(this.a, this.i, {required this.onTap});
+  final Artikull a;
+  final int i;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    // Sfondi i secilës foto te postimi i tyre.
+    final bg = switch (a.id) { 'dent' => const Color(0xFFF7F7F4), 'tread' => lime, _ => blue };
+    final fg = bg == blue ? Colors.white : ink;
+    return Semantics(
+      button: true,
+      child: Material(
+        color: bg,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(children: [
+            Positioned.fill(top: 38, bottom: 6, child: Foto(a.foto, fit: BoxFit.contain)),
+            Positioned(left: 12, top: 10, right: 8, child: Text(a.emri, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, w: 750, c: fg))),
+            Positioned(
+              right: 0, bottom: 0, //
+              child: Container(
+                color: bg == lime ? ink : lime,
+                padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
+                child: Text(a.cmimi == null ? 'Kërko ofertë' : euro(a.cmimi!), style: ts(a.cmimi == null ? 16 : 22, w: 900, c: bg == lime ? Colors.white : ink, h: 1.15, ls: -.02)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- kërkesa e re ----------
+class KerkesaRe extends StatefulWidget {
+  const KerkesaRe({super.key, this.foto, this.artikull, this.meLink = false});
+  final Uint8List? foto;
+  final Artikull? artikull;
+  final bool meLink;
+  @override
+  State<KerkesaRe> createState() => _KerkesaReState();
+}
+
+class _KerkesaReState extends State<KerkesaRe> {
+  final form = GlobalKey<FormState>();
+  late Uint8List? foto = widget.foto;
+  late final c = {
+    'title': TextEditingController(text: widget.artikull?.emri),
+    'qty': TextEditingController(text: '1'),
+    for (final k in ['link', 'note']) k: TextEditingController(),
+    for (final k in ['name', 'phone', 'city']) k: TextEditingController(text: klienti.prefs.getString('k_$k')),
+  };
+  late bool biz = klienti.prefs.getBool('k_biz') ?? false;
+  bool kontejner = false, busy = false;
+
+  @override
+  void dispose() {
+    for (final x in c.values) {
+      x.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _foto() async {
+    final s = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: off,
+      shape: const RoundedRectangleBorder(),
+      builder: (x) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Buton('Bëj foto', icon: Icons.photo_camera_outlined, onTap: () => Navigator.pop(x, ImageSource.camera)),
+            const SizedBox(height: 10),
+            Buton('Zgjidh nga galeria', icon: Icons.image_outlined, bg: Colors.white, onTap: () => Navigator.pop(x, ImageSource.gallery)),
+          ]),
+        ),
+      ),
+    );
+    if (s == null || !mounted) return;
+    final f = await zgjidhFoto(context, s);
+    if (f != null && mounted) setState(() => foto = f);
+  }
+
+  Future<void> _dergo() async {
+    if (!form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() => busy = true);
+    final v = {for (final e in c.entries) e.key: e.value.text.trim()};
+    try {
+      for (final k in ['name', 'phone', 'city']) {
+        await klienti.prefs.setString('k_$k', v[k]!);
+      }
+      await klienti.prefs.setBool('k_biz', biz);
+      await klienti.dergo({...v, 'qty': int.parse(v['qty']!), 'biz': biz, 'container': kontejner, 'catalog': widget.artikull?.id ?? ''}, foto);
+      if (!mounted) return;
+      njofto(context, 'Kërkesa u dërgua. Ofertën e gjen te Porositë.');
+      Navigator.pop(context, true);
+    } on Gabim catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      njofto(context, e);
+    }
+  }
+
+  Widget _f(String k, String l, {TextInputType? t, String? Function(String)? v, int lines = 1, bool auto = false, String? hint, Iterable<String>? fill}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          key: ValueKey(k),
+          controller: c[k],
+          autofocus: auto,
+          enabled: !busy,
+          keyboardType: t,
+          minLines: lines,
+          maxLines: lines == 1 ? 1 : 5,
+          autofillHints: fill,
+          textInputAction: lines == 1 ? TextInputAction.next : null,
+          inputFormatters: k == 'qty' ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)] : null,
+          style: ts(18, w: 650),
+          decoration: InputDecoration(labelText: l, hintText: hint),
+          validator: (x) => v?.call((x ?? '').trim()),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.artikull;
+    String? minimum(String s, int n) => s.length < n ? 'Plotëso këtë fushë.' : null;
+    return Scaffold(
+      appBar: AppBar(title: Text(a == null ? 'Kërkesë e re' : 'Porosi')),
+      body: Form(
+        key: form,
+        child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 24), children: [
+          SizedBox(
+            height: 220,
+            child: Material(
+              color: Colors.white,
+              child: InkWell(
+                onTap: busy ? null : _foto,
+                child: foto != null
+                    ? Image.memory(foto!, fit: BoxFit.contain, semanticLabel: 'Fotoja e produktit')
+                    : a != null
+                        ? Padding(padding: const EdgeInsets.all(12), child: Foto(a.foto, fit: BoxFit.contain))
+                        : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            const Icon(Icons.add_a_photo_outlined, size: 44, color: blue),
+                            const SizedBox(height: 10),
+                            Text('Shto foton e produktit', style: ts(19, w: 750)),
+                            Text('E kërkojmë edhe pa link', style: ts(16, c: mut)),
+                          ]),
+              ),
+            ),
+          ),
+          if (a != null)
+            Container(
+              color: blue,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: Row(children: [
+                Expanded(child: Text(a.shenim.isEmpty ? 'Çmimin e merr me ofertë' : a.shenim, style: ts(17, w: 600, c: Colors.white))),
+                if (a.cmimi != null) Text(euro(a.cmimi!), style: titull(32, c: lime)),
+              ]),
+            ),
+          const SizedBox(height: 12),
+          _f('title', 'Çka po kërkon?', hint: 'p.sh. kolltuk i kaltër', v: (s) => minimum(s, 2)),
+          if (a == null)
+            _f('link', 'Linku (nëse e ke)',
+                t: TextInputType.url, auto: widget.meLink, hint: 'https://', v: (s) => s.isNotEmpty && !RegExp(r'^https?://\S+\.\S+').hasMatch(s) ? 'Linku duhet të fillojë me https://' : null),
+          _f('qty', 'Sa copë?', t: TextInputType.number, v: (s) => (int.tryParse(s) ?? 0) < 1 ? 'Shkruaj sa copë të duhen.' : null),
+          Segment(const ['Për shtëpi', 'Për biznes'], at: biz ? 1 : 0, onChanged: (i) => setState(() => biz = i == 1)),
+          const SizedBox(height: 10),
+          Segment(const ['Pako', 'Kontejner'], at: kontejner ? 1 : 0, onChanged: (i) => setState(() => kontejner = i == 1)),
+          const SizedBox(height: 12),
+          _f('note', 'Madhësia, ngjyra ose diçka tjetër', lines: 2),
+          const SizedBox(height: 10),
+          Text('Ku të kthejmë përgjigje?', style: ts(21, w: 850, ls: -.02)),
+          const SizedBox(height: 10),
+          AutofillGroup(
+            child: Column(children: [
+              _f('name', 'Emri', t: TextInputType.name, fill: const [AutofillHints.name], v: (s) => minimum(s, 2)),
+              _f('phone', 'Telefoni', t: TextInputType.phone, fill: const [AutofillHints.telephoneNumber], v: (s) => s.replaceAll(RegExp(r'\D'), '').length < 6 ? 'Shkruaj numrin e telefonit.' : null),
+              _f('city', 'Qyteti', fill: const [AutofillHints.addressCity], v: (s) => minimum(s, 2)),
+            ]),
+          ),
+        ]),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+        child: Buton(busy ? 'Po dërgohet' : 'Dërgo kërkesën', busy: busy, onTap: _dergo),
+      ),
+    );
+  }
+}
+
+// ---------- porositë ----------
+class Porosite extends StatelessWidget {
+  const Porosite({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final l = klienti.miat;
+    return RefreshIndicator(
+      color: blue,
+      onRefresh: klienti.rifresko,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
+        Text('Porositë', style: titull(44)),
+        const SizedBox(height: 16),
+        if (klienti.gabim != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('${klienti.gabim}', style: ts(16, w: 600))),
+        if (l.isEmpty)
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.all(18),
+            child: Text("Ende s'ke dërguar asgjë. Bëj një foto të produktit që e do dhe oferta të vjen këtu.", style: ts(17)),
+          ),
+        for (final k in l)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: Colors.white,
+              child: InkWell(
+                onTap: () => shko(context, Porosia(k.nr)),
+                child: Row(children: [
+                  Container(width: 96, height: 104, color: off, child: Foto(k.photo)),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(18, w: 750, ls: -.01)),
+                      Text('Nr. ${k.nr}, ${k.sasia}', style: ts(15, c: mut)),
+                      const SizedBox(height: 7),
+                      Gjendja(k.status, klient: true),
+                    ]),
+                  ),
+                  if (k.offers.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text(euro(k.total()), style: ts(22, w: 900, ls: -.02))),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+// ---------- oferta dhe ndjekja ----------
+class Porosia extends StatefulWidget {
+  const Porosia(this.nr, {super.key});
+  final int nr;
+  @override
+  State<Porosia> createState() => _PorosiaState();
+}
+
+class _PorosiaState extends State<Porosia> {
+  int? zgjedhur;
+  bool busy = false;
+
+  Future<void> _bej(Future<void> Function() f) async {
+    setState(() => busy = true);
+    try {
+      await f();
+    } on Gabim catch (e) {
+      if (mounted) njofto(context, e);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _fshi() async {
+    if (!await pyet(context, 'Ta fshijmë?', 'Kërkesa, fotoja dhe të dhënat e tua fshihen dhe nuk kthehen.', 'Fshije')) return;
+    await _bej(() async {
+      await klienti.fshi(widget.nr);
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: klienti,
+        builder: (context, _) {
+          final k = klienti.miat.where((x) => x.nr == widget.nr).firstOrNull;
+          if (k == null) return Scaffold(appBar: AppBar(), body: Center(child: Text('Kjo kërkesë është fshirë.', style: ts(17))));
+          final at = zgjedhur ?? k.chosen ?? k.meELira;
+          final ndjekje = hapat.contains(k.status);
+          return Scaffold(
+            appBar: AppBar(title: Text('${ndjekje ? 'Porosia' : k.status == 'offered' ? 'Oferta' : 'Kërkesa'} ${k.nr}')),
+            body: RefreshIndicator(
+              color: blue,
+              onRefresh: klienti.rifresko,
+              child: ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 28), children: [
+                if (ndjekje) ...[const Etiketa(), Ndjekja(k), if (k.depotPhoto != null) _depo(k)],
+                if (!ndjekje) Container(height: 210, color: Colors.white, padding: const EdgeInsets.all(8), child: Foto(k.photo, fit: BoxFit.contain, label: k.title)),
+                const SizedBox(height: 12),
+                Text(k.title, style: ts(23, w: 850, ls: -.02, h: 1.15)),
+                Text('${k.sasia}, ${k.container ? 'kontejner' : 'pako'}', style: ts(16, c: mut)),
+                const SizedBox(height: 14),
+                if (k.status == 'new' || k.status == 'searching')
+                  _kuti(k.status == 'new' ? 'E morëm kërkesën' : 'Po e kërkojmë', 'I krahasojmë çmimet te disa furnitorë në Kinë dhe ta kthejmë ofertën këtu.'),
+                if (k.status == 'cancelled') _kuti('Kërkesa u anulua', 'Na telefono nëse e do prapë.'),
+                if (k.status == 'accepted') _kuti('E pranove ofertën', 'Të telefonojmë në ${k.phone} për pagesën, pastaj porosia niset.'),
+                if (k.offers.isNotEmpty) ...[
+                  if (k.status == 'offered' && k.offers.length > 1)
+                    for (final (i, o) in k.offers.indexed) _oferta(k, i, o, i == at),
+                  _totali(k, at),
+                ],
+                const SizedBox(height: 8),
+                Row(children: [
+                  Link('Na telefono', onTap: () => hapLink(context, 'tel:$telefoni')),
+                  const Spacer(),
+                  if (!k.neRruge) Link('Fshije', c: ink, onTap: busy ? null : _fshi),
+                ]),
+              ]),
+            ),
+            bottomNavigationBar: k.status != 'offered'
+                ? null
+                : SafeArea(
+                    minimum: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                    child: Buton('Prano ofertën', busy: busy, onTap: () => _bej(() => klienti.prano(k.nr, at))),
+                  ),
+          );
+        },
+      );
+
+  Widget _kuti(String t, String b) => Container(
+        color: blue,
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+        margin: const EdgeInsets.only(bottom: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t, style: titull(32, c: lime)),
+          const SizedBox(height: 8),
+          Text(b, style: ts(17, c: Colors.white)),
+        ]),
+      );
+
+  Widget _oferta(Kerkesa k, int i, Oferta o, bool on) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: Material(
+            color: on ? blue : Colors.white,
+            child: InkWell(
+              onTap: () => setState(() => zgjedhur = i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Furnitori ${'ABCDE'[i]}', style: ts(19, w: 750, c: on ? Colors.white : ink)),
+                      Text([if (i == k.meELira) 'Më e lira', if (o.city.isNotEmpty) '${o.city}, Kinë'].join(', '), style: ts(15, c: on ? Colors.white : mut)),
+                    ]),
+                  ),
+                  Text(euro(o.price), style: ts(34, w: 900, wd: 85, c: on ? lime : ink, h: 1.1, ls: -.03)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _totali(Kerkesa k, int at) {
+    Widget r(String a, int c) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: hair, width: 1.5))),
+          child: Row(children: [Expanded(child: Text(a, style: ts(17))), Text(c == 0 ? 'Përfshirë' : euro(c), style: ts(17, w: 750))]),
+        );
+    return Column(children: [
+      Container(
+        color: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(children: [r('Produkti', k.offers[at].price), r('Transporti Kinë–Kosovë', k.transport), r('Dogana dhe TVSH', k.customs)]),
+      ),
+      Container(
+        color: blue,
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Totali në Kosovë', style: ts(17, w: 650, c: Colors.white)),
+          FittedBox(child: Text(euro(k.total(at)), textScaler: TextScaler.noScaling, style: titull(80, c: lime))),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _depo(Kerkesa k) => Container(
+        color: Colors.white,
+        height: 116,
+        child: Row(children: [
+          Container(width: 126, height: 116, color: blue, padding: k.depotPhoto!.startsWith('assets/') ? const EdgeInsets.all(8) : EdgeInsets.zero, child: Foto(k.depotPhoto, label: 'Foto nga depoja')),
+          const SizedBox(width: 14),
+          Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Foto nga depoja', style: ts(18, w: 750)),
+            Text('Kështu duket malli yt në Kinë', style: ts(15, c: mut)),
+          ])),
+        ]),
+      );
+}
+
+class Ndjekja extends StatelessWidget {
+  const Ndjekja(this.k, {super.key});
+  final Kerkesa k;
+  @override
+  Widget build(BuildContext context) {
+    final at = hapat.indexOf(k.status);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 20, 6, 6),
+      child: Column(children: [
+        for (final (i, h) in hapat.indexed)
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(
+                width: 28,
+                child: Column(children: [
+                  Container(
+                    width: i == at ? 28 : 20,
+                    height: i == at ? 28 : 20,
+                    decoration: BoxDecoration(color: i < at ? ink : i == at ? blue : off, border: Border.all(width: 3, color: i < at ? ink : i == at ? blue : const Color(0xFF8B8C84))),
+                  ),
+                  if (i < hapat.length - 1) Expanded(child: Container(width: 3, color: i < at ? ink : const Color(0xFFC5C6BE))),
+                ]),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(emri(h), style: ts(i == at ? 22 : 18, w: i == at ? 850 : 700, c: i == at ? blue : i < at ? ink : mut, h: 1.2)),
+                    Text(i <= at ? dita(k.dates[h]) : 'Pritet', style: ts(15, c: mut)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+// ---------- unë ----------
+class Une extends StatelessWidget {
+  const Une({super.key});
+  @override
+  Widget build(BuildContext context) {
+    Widget r(IconData i, String t, VoidCallback f) => Material(
+          color: Colors.white,
+          child: InkWell(
+            onTap: f,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 64),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: hair, width: 1.5))),
+              child: Row(children: [Icon(i, color: blue), const SizedBox(width: 14), Expanded(child: Text(t, style: ts(18, w: 650))), const Icon(Icons.chevron_right_sharp)]),
+            ),
+          ),
+        );
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 18, 14, 24), children: [
+      Text('Unë', style: titull(44)),
+      const SizedBox(height: 16),
+      r(Icons.call_outlined, '+383 46 998 000', () => hapLink(context, 'tel:$telefoni')),
+      r(Icons.alternate_email_sharp, 'gjithckangakina në Instagram', () => hapLink(context, instagram)),
+      if (!klienti.depo.prove) r(Icons.lock_outline_sharp, 'Privatësia', () => hapLink(context, '$api/privatesia')),
+      r(Icons.badge_outlined, 'Hyrja e ekipit', () => shko(context, const Ekipi())),
+      const SizedBox(height: 18),
+      Text(
+          klienti.depo.prove
+              ? 'Version prove. Kërkesat ruhen vetëm në këtë pajisje dhe nuk i shkojnë askujt.'
+              : 'Pa llogari dhe pa fjalëkalim. Çdo kërkesë mund ta fshish vetë.',
+          style: ts(15, c: mut)),
+      const SizedBox(height: 6),
+      Text('Designed by Besnik Begunca', style: ts(15, c: mut)),
+    ]);
+  }
+}

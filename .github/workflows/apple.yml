@@ -1,0 +1,67 @@
+# Dërgon versionin për iPhone dhe Mac në App Store Connect (TestFlight).
+# Nis: GitHub → Actions → "Apple → TestFlight" → Run workflow.
+# Sekretet (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (përmbajtja e AuthKey_XXXX.p8)
+name: Apple → TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      pajisja: { type: choice, options: [ios, macos], default: ios }
+      version: { description: 'Versioni', required: true, default: '1.0.0' }
+
+permissions:
+  contents: read
+
+jobs:
+  dergo:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      P: ${{ inputs.pajisja }}
+      V: ${{ inputs.version }}
+      API: ${{ vars.API }}
+      BN: ${{ github.run_number }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      KID: ${{ secrets.ASC_KEY_ID }}
+      ISS: ${{ secrets.ASC_ISSUER_ID }}
+    defaults: { run: { working-directory: app } }
+    steps:
+      - name: Kontrollo sekretet
+        working-directory: .
+        env: { P8: '${{ secrets.ASC_KEY_P8 }}' }
+        run: |
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versioni duhet si 1.0.0"; exit 1; }
+          for v in TEAM KID ISS P8; do [ -n "${!v}" ] || { echo "::error::Mungon sekreti për $v"; exit 1; }; done
+          for v in TEAM KID ISS; do echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"; done
+          mkdir -p "$HOME/private_keys"
+          printf '%s\n' "$P8" | tr -d '\r' > "$HOME/private_keys/AuthKey_$(printf '%s' "$KID" | tr -d '[:space:]').p8"
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Përgatit dhe ndërto
+        run: |
+          flutter create --org com.besnikbegunca --project-name gjithcka --platforms=$P .
+          rm -f test/widget_test.dart
+          dart run tool/setup.dart
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter test
+          X=$([ $P = ios ] && echo --no-codesign || true)
+          flutter build $P --release $X --build-name "$V" --build-number "$BN" --dart-define=API="$API"
+      - name: Arkivo dhe dërgo
+        run: |
+          D=$([ $P = ios ] && echo 'generic/platform=iOS' || echo 'generic/platform=macOS')
+          xcodebuild -workspace $P/Runner.xcworkspace -scheme Runner -configuration Release -destination "$D" \
+            -archivePath build/Runner.xcarchive DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates -authenticationKeyPath "$HOME/private_keys/AuthKey_${KID}.p8" \
+            -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" \
+            $([ $P = ios ] && echo 'CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO') archive
+          sed "s/__TEAM_ID__/$TEAM/" ../ci/ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath "$HOME/private_keys/AuthKey_${KID}.p8" \
+            -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
+      - name: Fshij çelësin
+        if: always()
+        working-directory: .
+        run: rm -rf "$HOME/private_keys"
