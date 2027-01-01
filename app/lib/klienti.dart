@@ -609,7 +609,12 @@ class _PorosiaState extends State<Porosia> {
                 ],
                 if (k.fatura != null) ...[
                   const SizedBox(height: 8),
-                  FaturaKarta(k.fatura!, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(k.fatura!, merr: (t) => klienti.fatura(k.nr, t))))),
+                  FaturaKarta(
+                    k.fatura!,
+                    imja: true,
+                    onTap: () => Navigator.push(
+                        context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(k.fatura!, imja: true, merr: (t) => klienti.fatura(k.nr, t), nenshkruaj: (e, v) => klienti.nenshkruaj(k.nr, e, v)))),
+                  ),
                 ],
                 const SizedBox(height: 8),
                 Material(

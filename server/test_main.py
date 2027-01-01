@@ -204,6 +204,38 @@ def test_fatura(monkeypatch):
     assert [x["nr"] for x in c.get("/ekipi/faturat", headers=a).json()] == [f["nr"]]  # fatura mbetet për kontabilitet
 
 
+def test_nenshkrimi_nga_klienti():
+    main._hits.clear()
+    a = ekip()
+    def porosi():
+        r = c.post("/kerkesat", json=K).json(); nr, t = r["nr"], {"X-Token": r["token"]}
+        c.put(f"/ekipi/kerkesat/{nr}/oferta", headers=a, json={"offers": [{"price": 11800, "supplier": "F"}], "transport": 4200, "customs": 3300})
+        c.post(f"/kerkesat/{nr}/prano", headers=t, json={"i": 0})
+        c.patch(f"/ekipi/kerkesat/{nr}", headers=a, json={"status": "delivered"})
+        return nr, t
+    v = {"emri": "Arta B.", "vijat": [[[.1, .5], [.2, .2], [.3, .8], [.4, .4], [.9, .6]]]}
+    nr, t = porosi(); u = f"/kerkesat/{nr}/fatura/nenshkrimi"
+    assert c.post(u, headers=t, json=v).status_code == 404  # ekipi ende s'e ka bërë
+    f = c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json={}).json()["fatura"]
+    para = c.get(f"/kerkesat/{nr}/fatura.pdf", headers=t).content
+    assert c.post(u, json=v).status_code == 404 and c.post(u, headers={"X-Token": "gabim"}, json=v).status_code == 404
+    for gabim in ({}, {"emri": "Arta B."}, v | {"emri": ""}, v | {"vijat": [[[.1, .1]]]}, v | {"vijat": [[[3, 0]] * 9]}):
+        assert c.post(u, headers=t, json=gabim).status_code == 422
+    r = c.post(u, headers=t, json=v)
+    assert r.status_code == 200 and r.json()["nenshkruar"] and r.json()["nr"] == f["nr"] and r.json()["data"] == f["data"]
+    assert c.get(f"/kerkesat/{nr}", headers=t).json()["fatura"]["marresi"] == "Arta B."
+    assert c.get(f"/kerkesat/{nr}/fatura.pdf", headers=t).content != para
+    assert c.post(u, headers=t, json=v).status_code == 409
+    assert c.post(f"/ekipi/faturat/{f['nr']}/nenshkrimi", headers=a, json=v).status_code == 409
+
+    # Te ekipi, edhe kur klienti e ka fshirë porosinë.
+    nr, t = porosi()
+    f = c.post(f"/ekipi/kerkesat/{nr}/fatura", headers=a, json={}).json()["fatura"]; u = f"/ekipi/faturat/{f['nr']}/nenshkrimi"
+    c.delete(f"/kerkesat/{nr}", headers=t)
+    assert c.post(u, json=v).status_code == 401 and c.post("/ekipi/faturat/2000-0001/nenshkrimi", headers=a, json=v).status_code == 404
+    assert c.post(u, headers=a, json=v).json()["nenshkruar"]
+
+
 def test_apns_jwt(monkeypatch):
     import jwt, njoftimet
     from cryptography.hazmat.primitives.asymmetric import ec

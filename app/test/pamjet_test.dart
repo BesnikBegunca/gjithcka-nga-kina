@@ -321,21 +321,63 @@ void main() {
     expect(find.textContaining('-0001'), findsWidgets);
   });
 
-  testWidgets('telefoni: klienti e hap faturën', (t) async {
-    await klienti.depo.gjendja(142, 'delivered');
-    await klienti.depo.beFature(142, emri: 'Klient', vijat: [[Offset.zero, const Offset(1, 1)]]);
-    await klienti.rifresko();
-    await hap(t, tel, const Porosia(142));
+  Future<void> firmos(WidgetTester t) async {
+    final r = t.getRect(find.byKey(const ValueKey('nenshkrimi')));
+    final g = await t.startGesture(r.centerLeft + Offset(r.width * .15, 10));
+    for (var i = 1; i < 40; i++) {
+      await g.moveTo(r.centerLeft + Offset(r.width * (.15 + i * .017), 10 - r.height * .2 * (i % 8 - 4) / 4));
+    }
+    await g.up();
     await t.pumpAndSettle();
-    final f = find.textContaining('E vulosur dhe', skipOffstage: false);
-    await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
-    await t.pumpAndSettle();
-    await foto(t, 'tel-18-karta-e-fatures');
+  }
+
+  Future<void> prekPrit(WidgetTester t, Finder f) async {
     await t.tap(f);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await t.pumpAndSettle();
+  }
+
+  testWidgets('telefoni: klienti e nënshkruan vetë faturën', (t) async {
+    await klienti.depo.gjendja(142, 'delivered');
+    await klienti.depo.beFature(142);
+    await klienti.rifresko();
+    await hap(t, tel, const Porosia(142));
+    await t.pumpAndSettle();
+    final f = find.text('Prek dhe nënshkruaje', skipOffstage: false);
+    await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await foto(t, 'tel-18-karta-e-fatures');
+    await prekPrit(t, f);
     await foto(t, 'tel-19-fatura');
+    await t.tap(find.text('Nënshkruaje faturën'));
+    await t.pumpAndSettle();
+    await firmos(t);
+    await foto(t, 'tel-20-nenshkrimi');
+    await prekPrit(t, find.text('Nënshkruaj dhe vulose'));
+    await foto(t, 'tel-21-e-nenshkruar');
+    expect(find.text('Nënshkruaje faturën'), findsNothing);
     expect(find.text('Printo'), findsOneWidget);
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    expect(find.text('E vulosur dhe e nënshkruar'), findsOneWidget);
+  });
+
+  testWidgets('kompjuteri: nënshkrimi nga menyja Faturat', (t) async {
+    await klienti.depo.gjendja(142, 'delivered');
+    await klienti.depo.beFature(142);
+    await hap(t, mac, const Ekipi());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Faturat'));
+    await t.pumpAndSettle();
+    await prekPrit(t, find.text('Pret nënshkrimin'));
+    await foto(t, 'mac-17-fatura-nga-lista');
+    await t.tap(find.text('Nënshkruan marrësi'));
+    await t.pumpAndSettle();
+    await firmos(t);
+    await prekPrit(t, find.text('Nënshkruaj dhe vulose'));
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    expect(find.text('E nënshkruar'), findsOneWidget);
   });
 
   testWidgets('kompjuteri: ekrani i hyrjes', (t) async {

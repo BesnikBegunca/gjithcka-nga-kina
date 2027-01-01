@@ -8,15 +8,17 @@ import 'animacione.dart';
 import 'store.dart';
 import 'theme.dart';
 
-/// Hap faturën. Te ekipi [k] është porosia: prej këtu merret edhe nënshkrimi i marrësit.
+/// Hap faturën. Marrësi nënshkruan këtu: në telefonin e vet ose në pajisjen e ekipit.
 class FaturaFaqja extends StatefulWidget {
-  const FaturaFaqja(this.f, {super.key, required this.merr, this.k, this.onChanged});
+  const FaturaFaqja(this.f, {super.key, required this.merr, required this.nenshkruaj, this.imja = false});
   final Fatura f;
 
   /// "pdf" ose "png".
   final Future<Uint8List> Function(String lloji) merr;
-  final Kerkesa? k;
-  final ValueChanged<Kerkesa>? onChanged;
+  final Future<Fatura> Function(String emri, Vijat vijat) nenshkruaj;
+
+  /// E hap vetë klienti.
+  final bool imja;
   @override
   State<FaturaFaqja> createState() => _FaturaFaqjaState();
 }
@@ -67,14 +69,13 @@ class _FaturaFaqjaState extends State<FaturaFaqja> {
   Future<void> _ndaj() => _bej(() async => Printing.sharePdf(bytes: await widget.merr('pdf'), filename: _emri));
 
   Future<void> _nenshkruaj() async {
-    final n = await Nenshkrimi.merr(context, widget.k!.name);
+    final n = await Nenshkrimi.merr(context, f.klienti);
     if (n == null) return;
     await _bej(() async {
-      final k = await klienti.depo.beFature(widget.k!.nr, emri: n.$1, vijat: n.$2);
-      widget.onChanged?.call(k);
+      final e = await widget.nenshkruaj(n.$1, n.$2);
       if (!mounted) return;
       setState(() {
-        f = k.fatura!;
+        f = e;
         foto = null;
       });
       await _foto();
@@ -85,9 +86,9 @@ class _FaturaFaqjaState extends State<FaturaFaqja> {
   @override
   Widget build(BuildContext context) {
     final gjere = MediaQuery.sizeOf(context).width >= 700;
-    final nenshkruhet = widget.k != null && !f.nenshkruar;
+    final nenshkruhet = !f.nenshkruar;
     final butonat = [
-      if (nenshkruhet) Buton('Nënshkruan marrësi', icon: Icons.draw_outlined, onTap: busy ? null : _nenshkruaj),
+      if (nenshkruhet) Buton(widget.imja ? 'Nënshkruaje faturën' : 'Nënshkruan marrësi', icon: Icons.draw_outlined, onTap: busy ? null : _nenshkruaj),
       Buton('Printo', bg: nenshkruhet ? off : lime, icon: Icons.print_outlined, busy: busy, onTap: _printo),
       Buton('Ruaje ose dërgoje', bg: off, icon: Icons.ios_share_sharp, onTap: busy ? null : _ndaj),
     ];
@@ -141,7 +142,7 @@ class _FaturaFaqjaState extends State<FaturaFaqja> {
                   FaturaShenja(f.nenshkruar),
                   const SizedBox(height: 26),
                   for (final b in butonat) Padding(padding: const EdgeInsets.only(bottom: 10), child: b),
-                  if (nenshkruhet) Text('Marrësi nënshkruan në ekran, ose me laps në letrën e printuar.', style: ts(15, c: mut)),
+                  if (nenshkruhet) Text(widget.imja ? 'Nënshkruaje pasi ta marrësh mallin.' : 'Marrësi nënshkruan këtu, në telefonin e vet, ose me laps në letër.', style: ts(15, c: mut)),
                 ]),
               ),
             ])
@@ -182,13 +183,14 @@ class FaturaShenja extends StatelessWidget {
 
 /// Karta e faturës te porosia, te klienti dhe te ekipi.
 class FaturaKarta extends StatelessWidget {
-  const FaturaKarta(this.f, {super.key, required this.onTap, this.bg = Colors.white});
+  const FaturaKarta(this.f, {super.key, required this.onTap, this.bg = Colors.white, this.imja = false});
   final Fatura f;
+  final bool imja;
   final VoidCallback onTap;
   final Color bg;
   @override
   Widget build(BuildContext context) => Material(
-        color: bg,
+        color: imja && !f.nenshkruar ? lime : bg,
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -199,7 +201,7 @@ class FaturaKarta extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Fatura ${f.nr}', style: ts(18, w: 750, ls: -.01)),
-                  Text(f.nenshkruar ? 'E vulosur dhe e nënshkruar' : 'E vulosur', style: ts(15, c: mut)),
+                  Text(f.nenshkruar ? 'E vulosur dhe e nënshkruar' : (imja ? 'Prek dhe nënshkruaje' : 'Pret nënshkrimin'), style: ts(15, w: imja && !f.nenshkruar ? 650 : 500, c: imja && !f.nenshkruar ? ink : mut)),
                 ]),
               ),
               const Icon(Icons.north_east_sharp, size: 22),
@@ -264,7 +266,10 @@ class _FaturatState extends State<Faturat> {
                     child: Material(
                       color: Colors.white,
                       child: InkWell(
-                        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(f, merr: (t) => klienti.depo.faturaEkipit(f.nr, t)))),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(f, merr: (t) => klienti.depo.faturaEkipit(f.nr, t), nenshkruaj: (e, v) => klienti.depo.nenshkruajTeEkipi(f.nr, e, v))));
+                          if (mounted && !f.nenshkruar) await _merr();
+                        },
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Row(children: [

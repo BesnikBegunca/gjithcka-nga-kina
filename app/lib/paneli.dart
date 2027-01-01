@@ -494,7 +494,15 @@ class _DetajetState extends State<Detajet> {
   }
 
   void _hapFaturen(Kerkesa x) => Navigator.push(
-      context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(x.fatura!, merr: (t) => klienti.depo.faturaEkipit(x.fatura!.nr, t), k: x, onChanged: widget.onChanged)));
+      context, MaterialPageRoute<void>(builder: (_) => FaturaFaqja(
+                x.fatura!,
+                merr: (t) => klienti.depo.faturaEkipit(x.fatura!.nr, t),
+                nenshkruaj: (e, v) async {
+                  final n = await klienti.depo.beFature(x.nr, emri: e, vijat: v);
+                  widget.onChanged(n);
+                  return n.fatura!;
+                },
+              )));
 
   Future<void> _fatura() async {
     setState(() => busy = true);

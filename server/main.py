@@ -608,25 +608,50 @@ def ruaj_faturen(f: dict):
     (FATURA / f"{f['nr']}.pdf").write_bytes(pdf)
 
 
-@app.post("/ekipi/kerkesat/{nr}/fatura", dependencies=[Depends(ekipi)])
-def be_fature(nr: int, n: Nenshkrimi, request: Request):
-    """Herën e parë krijon faturën; të dhënat e saj nuk ndryshojnë më, i shtohet vetëm nënshkrimi i marrësit."""
+def kontrollo_vijat(n: Nenshkrimi):
     pikat = sum(map(len, n.vijat))
     if pikat > 6000 or any(not (0 <= x <= 1 and 0 <= y <= 1) for v in n.vijat for x, y in v):
         raise HTTPException(422, "Nënshkrimi nuk u lexua. Provo prapë.")
     if n.vijat and (pikat < 5 or len(n.emri.strip()) < 2):
         raise HTTPException(422, "Duhen emri dhe nënshkrimi i marrësit.")
+
+
+def nga_vijat(n: Nenshkrimi, ku: str) -> dict:
+    return {"emri": n.emri.strip(), "vijat": [[(round(x, 4), round(y, 4)) for x, y in v] for v in n.vijat if v], "data": tani(), "ku": ku}
+
+
+def nenshkruaj(rr: sqlite3.Row, n: Nenshkrimi, ku: str) -> dict:
+    """I shton faturës nënshkrimin e marrësit, një herë të vetme, dhe e vulos prapë. Thirret me `lock`."""
+    f = json.loads(rr["data"])
+    if f.get("nenshkrimi"):
+        raise HTTPException(409, "Fatura është nënshkruar tashmë.")
+    if not n.vijat:
+        raise HTTPException(422, "Duhen emri dhe nënshkrimi i marrësit.")
+    f["nenshkrimi"] = nga_vijat(n, ku)
+    ruaj_faturen(f)
+    db.execute("UPDATE fatura SET data=? WHERE nr=?", (json.dumps(f, ensure_ascii=False), f["nr"]))
+    r = db.execute("SELECT * FROM req WHERE nr=?", (rr["req"],)).fetchone()
+    if r:
+        d = json.loads(r["data"])
+        d["fatura"] = permbledhje(f)
+        shkruaj(rr["req"], r["status"], d)
+    db.commit()
+    return f
+
+
+@app.post("/ekipi/kerkesat/{nr}/fatura", dependencies=[Depends(ekipi)])
+def be_fature(nr: int, n: Nenshkrimi, request: Request):
+    """Herën e parë krijon faturën; të dhënat e saj nuk ndryshojnë më, i shtohet vetëm nënshkrimi i marrësit."""
+    kontrollo_vijat(n)
     with lock:
         r, d = merr(nr)
         if r["status"] != "delivered":
             raise HTTPException(409, "Fatura bëhet kur malli të jetë dorëzuar.")
-        koha = tani()
         rr = db.execute("SELECT * FROM fatura WHERE req=?", (nr,)).fetchone()
         if rr:
-            f = json.loads(rr["data"])
-            if f.get("nenshkrimi"):
-                raise HTTPException(409, "Fatura është nënshkruar tashmë.")
+            nenshkruaj(rr, n, "ekipi")
         else:
+            koha = tani()
             viti = koha[:4]
             i = db.execute("SELECT COALESCE(MAX(CAST(substr(nr,6) AS INTEGER)),0)+1 i FROM fatura WHERE nr LIKE ?", (viti + "-%",)).fetchone()["i"]
             o, celesi = d["offers"][d["chosen"] or 0], secrets.token_urlsafe(15)
@@ -636,19 +661,40 @@ def be_fature(nr: int, n: Nenshkrimi, request: Request):
                  "produkti": {"emri": d["title"], "sasia": d["qty"], "kontejner": d["container"], "cmimi": o["price"], "transporti": d["transport"], "dogana": d["customs"]},
                  "biznesi": biznesi() | {"telefoni": cil("telefoni", "+383 46 998 000"), "instagram": cil("instagram", "gjithckangakina")},
                  "url": f"{baza}/fatura/{celesi}", "nenshkrimi": None}
-        if n.vijat:
-            f["nenshkrimi"] = {"emri": n.emri.strip(), "vijat": [[(round(x, 4), round(y, 4)) for x, y in v] for v in n.vijat if v], "data": koha}
-        ruaj_faturen(f)
-        t = json.dumps(f, ensure_ascii=False)
-        if rr:
-            db.execute("UPDATE fatura SET data=? WHERE nr=?", (t, f["nr"]))
-        else:
-            db.execute("INSERT INTO fatura VALUES(?,?,?,?)", (f["nr"], nr, celesi, t))
-        d["fatura"] = permbledhje(f)
-        shkruaj(nr, r["status"], d)
-        if not rr:
-            njoftimet.fatura(nr, f["nr"], d["title"])
+            if n.vijat:
+                f["nenshkrimi"] = nga_vijat(n, "ekipi")
+            ruaj_faturen(f)
+            db.execute("INSERT INTO fatura VALUES(?,?,?,?)", (f["nr"], nr, celesi, json.dumps(f, ensure_ascii=False)))
+            d["fatura"] = permbledhje(f)
+            shkruaj(nr, r["status"], d)
+            njoftimet.fatura(nr, f["nr"], d["title"], bool(n.vijat))
+        r, d = merr(nr)
         return pamja(nr, r["status"], d, True)
+
+
+@app.post("/ekipi/faturat/{fnr}/nenshkrimi", dependencies=[Depends(ekipi)])
+def nenshkrimi_te_ekipi(fnr: str, n: Nenshkrimi):
+    """Marrësi nënshkruan në pajisjen e ekipit. Punon edhe kur klienti e ka fshirë porosinë nga telefoni i vet."""
+    kontrollo_vijat(n)
+    with lock:
+        rr = db.execute("SELECT * FROM fatura WHERE nr=?", (fnr,)).fetchone()
+        if not rr:
+            raise HTTPException(404, "Fatura nuk u gjet.")
+        return permbledhje(nenshkruaj(rr, n, "ekipi"))
+
+
+@app.post("/kerkesat/{nr}/fatura/nenshkrimi")
+def nenshkrimi_te_klienti(nr: int, n: Nenshkrimi, request: Request, rd=Depends(klienti)):
+    """Marrësi nënshkruan në telefonin e vet."""
+    kufizo(request, "nenshkrimi", 20, 3600)
+    kontrollo_vijat(n)
+    with lock:
+        rr = db.execute("SELECT * FROM fatura WHERE req=?", (nr,)).fetchone()
+        if not rr:
+            raise HTTPException(404, "Fatura nuk u gjet.")
+        f = nenshkruaj(rr, n, "klienti")
+        njoftimet.ekipit(cil("sesioni"), f"{f['nenshkrimi']['emri']} e nënshkroi faturën", f"Nr. {f['nr']}, {f['produkti']['emri']}", nr)
+        return permbledhje(f)
 
 
 def skedari(fnr: str, lloji: str) -> Response:

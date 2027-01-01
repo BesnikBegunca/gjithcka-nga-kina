@@ -239,6 +239,8 @@ abstract class Depo {
   /// Krijon faturën ose i shton nënshkrimin e marrësit.
   Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []});
   Future<List<Fatura>> faturat();
+  Future<Fatura> nenshkruajTeEkipi(String fnr, String emri, List<List<Offset>> vijat);
+  Future<Fatura> nenshkruajTeKlienti(int nr, String token, String emri, List<List<Offset>> vijat);
 
   /// [lloji] është "pdf" ose "png".
   Future<Uint8List> faturaEkipit(String fnr, String lloji);
@@ -343,10 +345,18 @@ class ServerDepo implements Depo {
   Future<void> pajisja(Map<String, dynamic> p) => _send('POST', '/pajisja', ekipi: hyre, body: p);
 
   @override
-  Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []}) async => _k(await _send('POST', '/ekipi/kerkesat/$nr/fatura', ekipi: true, body: {
+  Future<Kerkesa> beFature(int nr, {String emri = '', List<List<Offset>> vijat = const []}) async =>
+      _k(await _send('POST', '/ekipi/kerkesat/$nr/fatura', ekipi: true, body: _nenshkrimi(emri, vijat)));
+  Map<String, dynamic> _nenshkrimi(String emri, List<List<Offset>> vijat) => {
         'emri': emri,
         'vijat': [for (final v in vijat) [for (final p in v) [p.dx, p.dy]]],
-      }));
+      };
+  @override
+  Future<Fatura> nenshkruajTeEkipi(String fnr, String emri, List<List<Offset>> vijat) async =>
+      Fatura.fromJson(await _send('POST', '/ekipi/faturat/$fnr/nenshkrimi', ekipi: true, body: _nenshkrimi(emri, vijat)) as Map<String, dynamic>);
+  @override
+  Future<Fatura> nenshkruajTeKlienti(int nr, String token, String emri, List<List<Offset>> vijat) async =>
+      Fatura.fromJson(await _send('POST', '/kerkesat/$nr/fatura/nenshkrimi', token: token, body: _nenshkrimi(emri, vijat)) as Map<String, dynamic>);
   @override
   Future<List<Fatura>> faturat() async => [for (final f in await _send('GET', '/ekipi/faturat', ekipi: true) as List) Fatura.fromJson(f as Map<String, dynamic>)];
 
@@ -548,6 +558,15 @@ class ProveDepo implements Depo {
   @override
   Future<List<Fatura>> faturat() async => [for (final m in _all) if (m['fatura'] != null) Fatura.fromJson(Map<String, dynamic>.from(m['fatura'] as Map))];
 
+  @override
+  Future<Fatura> nenshkruajTeEkipi(String fnr, String emri, List<List<Offset>> vijat) async {
+    final m = _all.firstWhere((m) => (m['fatura'] as Map?)?['nr'] == fnr, orElse: () => throw Gabim('Fatura nuk u gjet.'));
+    return (await beFature(m['nr'] as int, emri: emri, vijat: vijat)).fatura!;
+  }
+
+  @override
+  Future<Fatura> nenshkruajTeKlienti(int nr, String token, String emri, List<List<Offset>> vijat) async => (await beFature(nr, emri: emri, vijat: vijat)).fatura!;
+
   // PDF-në e bën serveri; versioni prove e tregon një faturë shembull.
   @override
   Future<Uint8List> faturaEkipit(String fnr, String lloji) async {
@@ -628,6 +647,12 @@ class Klienti extends ChangeNotifier {
   Future<void> prano(int nr, int i) async {
     await depo.prano(nr, _token(nr), i);
     await rifresko();
+  }
+
+  Future<Fatura> nenshkruaj(int nr, String emri, List<List<Offset>> vijat) async {
+    final f = await depo.nenshkruajTeKlienti(nr, _token(nr), emri, vijat);
+    await rifresko();
+    return f;
   }
 
   Future<Uint8List> fatura(int nr, String lloji) => depo.faturaKlientit(nr, _token(nr), lloji);

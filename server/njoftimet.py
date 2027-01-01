@@ -141,8 +141,8 @@ class Njoftimet:
             self._shto(self._njofto_klientin, nr, TEKSTET[status], trupi)
         self.levize(nr, status, d)
 
-    def fatura(self, nr: int, fnr: str, titulli: str):
-        self._shto(self._njofto_klientin, nr, "Fatura është gati", f"Nr. {fnr}, {titulli}")
+    def fatura(self, nr: int, fnr: str, titulli: str, nenshkruar: bool):
+        self._shto(self._njofto_klientin, nr, "Fatura është gati" if nenshkruar else "Nënshkruaje faturën", f"Nr. {fnr}, {titulli}")
 
     def levize(self, nr: int, status: str, d: dict):
         if status in HAPAT or status == "cancelled":
