@@ -1,0 +1,30 @@
+
+::group::✅ Passing tests
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: shumat lexohen dhe shkruhen si te ne
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: nga kërkesa te dorëzimi
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: produktet publikohen, fshihen dhe ruhen
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: widget-i e merr porosinë në rrugë
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: kodi gjendet si do që shkruhet
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: i njëjti telefon mbetet i njëjti klient
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: numri për WhatsApp
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/rrjedha_test.dart: fotoja zvogëlohet në JPG
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: ballina dhe porositë
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: kërkesa niset me të dhënat e ruajtura
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: tastiera mbyllet
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: WhatsApp hapet me numrin e tyre
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: oferta pranohet
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: gjurmimi me kod
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: ndjekja
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: hyrja dhe paneli
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: menaxhimi
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: ekipi shton kërkesë dhe e shënon të pranuar
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: data e arritjes
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: fatura, vula dhe nënshkrimi
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: telefoni: klienti e nënshkruan vetë faturën
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: nënshkrimi nga menyja Faturat
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: kompjuteri: ekrani i hyrjes
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: paneli në telefon
+✅ /home/runner/work/gjithcka-nga-kina/gjithcka-nga-kina/app/test/pamjet_test.dart: shkronjat e mëdha nuk e prishin ekranin
+::endgroup::
+
+🎉 25 tests passed.
